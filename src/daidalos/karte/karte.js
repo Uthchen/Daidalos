@@ -543,7 +543,11 @@
       { selector: 'edge.einstieg', style: { 'line-color': tok('--warn'), 'target-arrow-color': tok('--warn'), width: 2.4, opacity: 1, label: 'Einstieg', color: tok('--warn') } },
       // Führung (A10): der Reihe nach hervorgehoben, Rand wie eine Auswahl, immer voll sichtbar.
       { selector: 'node.fhl', style: { 'border-color': tok('--accent'), 'border-width': 3.5, opacity: 1, 'overlay-color': tok('--accent'), 'overlay-opacity': 0.16, 'overlay-padding': 6 } },
-      { selector: 'edge.fhl', style: { 'line-color': tok('--accent'), 'target-arrow-color': tok('--accent'), width: 4.5, opacity: 1, 'z-index': 20 } }
+      { selector: 'edge.fhl', style: { 'line-color': tok('--accent'), 'target-arrow-color': tok('--accent'), width: 4.5, opacity: 1, 'z-index': 20 } },
+      // A10b: direkte Nachbarn einer Station halb, Kante der Kamerafahrt, Namen mit Mindestgröße
+      { selector: '.fhalb', style: { opacity: 0.55 } },
+      { selector: 'edge.fkante', style: { 'line-color': tok('--accent'), 'target-arrow-color': tok('--accent'), width: 6, opacity: 1, 'z-index': 30 } },
+      { selector: 'node.fname', style: { 'min-zoomed-font-size': 0, 'text-outline-color': tok('--bg'), 'text-outline-width': 2, 'text-outline-opacity': 0.85 } }
     );
     if (zustand.zyklen) regeln.push({ selector: 'edge.zyk.hl', style: { 'line-color': tok('--crit'), 'target-arrow-color': tok('--crit'), width: 3 } });
     // Grenzkanten behalten ihre Farbe auch im Fokus.
@@ -1270,7 +1274,12 @@
     const p = new URLSearchParams((vonSeite ? location.hash : text).replace(/^#/, ''));
     if (vonSeite && p.get('fuehrung') !== null) {
       const f = fuehrungNachName.get(p.get('fuehrung'));
-      if (f) { await starteFuehrung(f.name, (parseInt(p.get('schritt'), 10) || 1) - 1); return; }
+      if (f) {
+        const schritt = p.get('schritt') === null ? null : (parseInt(p.get('schritt'), 10) || 0) - 1;
+        const station = parseInt(p.get('station'), 10);
+        await starteFuehrung(f.name, schritt, Number.isNaN(station) ? 0 : { station });
+        return;
+      }
       zeigeHinweis('Keine Führung mit dem Namen ' + p.get('fuehrung') + '.');
     } else if (vonSeite && tour.f) beendeFuehrung({ ohneAdresse: true });
     ausAdresse = true;
@@ -2583,11 +2592,26 @@
   const fBox = document.getElementById('fuehrung');
   const fKnopf = document.getElementById('fuehrungen-knopf');
   const HERVOR_TAKT = 400, KAMERA_MS = 600, AUTO_PAUSE = 1500;
+  // Kamerafahrt (A10b): drei Phasen zu je PHASE_MS, Schrift am Ziel mindestens ZIEL_PX; Namen auf
+  // Modul- und Paketebene mindestens NAME_MIN_PX auf dem Bildschirm.
+  const PHASE_MS = 600, BLENDE_MS = 220, ZIEL_PX = 14, NAME_MIN_PX = 13, RAND_STATION = 80, RAND_FAHRT = 60;
   const TEMPO_MIN = 0.8, TEMPO_MAX = 1.4;
-  const tour = { f: null, nr: 0, lauf: 0, takt: [], hervor: [], fehlt: [], uebersprungen: [], auto: false, pause: false, spricht: null, gesprochen: false, autoTimer: 0, gesagt: [] };
+  let fahrtGemerkt = null;
+  try { fahrtGemerkt = localStorage.getItem('daidalos-fahrt'); } catch (e) { /* ohne Speicher */ }
+  // nr: Schritt (-1: „Worum es geht“); folge: Positionen des Schritts (Überblick, Stationen oder
+  // ganz); st: aktuelle Position; fahrt: laufende Kamerafahrt; fahrten: Protokoll für Tests.
+  const tour = { f: null, nr: 0, st: 0, folge: [], lauf: 0, takt: [], hervor: [], fehlt: [], uebersprungen: [], auto: false, pause: false, spricht: null, gesprochen: false, autoTimer: 0, gesagt: [],
+    ansicht: null, uebersicht: null, zuletzt: null, fahrt: null, fahrten: [], fahrtSchalter: fahrtGemerkt !== 'aus', begriffeOffen: false };
   const sprache = { an: false, stimmen: [], stimme: null, tempo: 1, grund: '' };
 
-  const fuehrungsAdresse = () => 'fuehrung=' + encodeURIComponent(tour.f.name) + '&schritt=' + (tour.nr + 1);
+  // Schritt ab 1 (0: „Worum es geht“); station=0 ist der Überblick, Stationen zählen ab 1. Ein
+  // Schritt ohne Stationen hat keine.
+  function fuehrungsAdresse() {
+    let a = 'fuehrung=' + encodeURIComponent(tour.f.name) + '&schritt=' + (tour.nr + 1);
+    const p = tour.nr >= 0 && tour.folge[tour.st];
+    if (p && p.art !== 'ganz') a += '&station=' + (p.art === 'station' ? stationsNummer(tour.st) : 0);
+    return a;
+  }
   const kaputt = (f, n) => f.schritte[n].stand === 'kaputt';
   function naechster(n, richtung) {
     const f = tour.f;
@@ -2653,33 +2677,177 @@
     const y1 = bb.y1 * v.zoom + v.pan.y, y2 = bb.y2 * v.zoom + v.pan.y;
     return x1 >= 0 && y1 >= 0 && x2 <= cy.width() && y2 <= cy.height();
   }
-  function gleite(von, nach) {
-    cy.stop(true, true);
-    if (!von || ruhig()) { cy.viewport(nach); return; }
-    cy.viewport(von);
-    cy.animate({ zoom: nach.zoom, pan: nach.pan, duration: KAMERA_MS, easing: 'ease-in-out-cubic' });
-  }
-  function hebeFuehrungHervor(e) {
-    cy.batch(() => {
-      e.removeClass('blass blassB n1 n2').addClass('fhl');
-      e.ancestors().removeClass('blass blassB');
-    });
-  }
+  const ansichtJetzt = () => ({ zoom: cy.zoom(), pan: Object.assign({}, cy.pan()) });
+  // Ausschnitt mit Mittelpunkt c (Koordinaten der Karte) bei Zoom z
+  const um = (c, z) => ({ zoom: z, pan: { x: cy.width() / 2 - z * c.x, y: cy.height() / 2 - z * c.y } });
+  const mitteVon = v => ({ x: (cy.width() / 2 - v.pan.x) / v.zoom, y: (cy.height() / 2 - v.pan.y) / v.zoom });
+  const nahe = (a, b) => Math.abs(a.zoom / b.zoom - 1) < 0.04 && Math.hypot(a.pan.x - b.pan.x, a.pan.y - b.pan.y) < 24;
   function stoppeTakt() {
     tour.takt.forEach(clearTimeout);
     tour.takt = [];
   }
 
+  // Schriftgröße bei Zoom 1; Kästen mit Mindestgröße des Namens (fname) merken ihre eigene.
+  const grundSchrift = n => n.scratch('_fs0') !== undefined ? n.scratch('_fs0') : n.pstyle('font-size').pfValue;
+  const knotenVon = e => e.nodes().union(e.edges().connectedNodes());
+  // Zoom, bei dem die Schrift aller Knoten in e mindestens ZIEL_PX hoch ist (14 px beim Erklären).
+  function zoomLesbar(e) {
+    const ns = knotenVon(e);
+    if (ns.empty()) return MIN_ZOOM_FOKUS;
+    let klein = Infinity;
+    ns.forEach(n => { klein = Math.min(klein, grundSchrift(n) || SCHRIFT_DATEI); });
+    return ZIEL_PX / klein;
+  }
+  function passtZoom(e, rand) {
+    const bb = knotenVon(e).union(e).boundingBox();
+    return Math.min((cy.width() - 2 * rand) / Math.max(1, bb.w), (cy.height() - 2 * rand) / Math.max(1, bb.h));
+  }
+  // Ziel einer Station oder eines Schritts: alles im Bild, wenn das lesbar geht, sonst lesbar um die
+  // Mitte. Ist ein Behälter höher als das Bild, steht sein Name (oben) im Bild.
+  function stationsZiel(e) {
+    const lesbar = zoomLesbar(e), passt = passtZoom(e, RAND_STATION);
+    const zoom = passt >= lesbar ? Math.min(passt, Math.max(lesbar, MAX_ZOOM_PASSEN)) : lesbar;
+    const bb = knotenVon(e).union(e).boundingBox();
+    const c = { x: bb.x1 + bb.w / 2, y: bb.y1 + bb.h / 2 };
+    if (bb.h * zoom > cy.height() - 2 * RAND_STATION && e.nodes().some(n => n.isParent())) c.y = bb.y1 + (cy.height() / 2 - RAND_STATION) / zoom;
+    return um(c, zoom);
+  }
+  const ueberblickZiel = e => ziel(e.union(knotenVon(e)), 60);
+
+  // Station voll, direkte Nachbarn halb, der Rest blass; Behälter bleiben als Rahmen stehen.
+  function hebeStationHervor(e) {
+    fluss.stopp();
+    const ns = e.nodes();
+    const nachbarn = ns.connectedEdges().union(ns.neighborhood()).union(e.edges().connectedNodes()).not(e);
+    const bleibt = e.union(nachbarn);
+    const rahmen = bleibt.nodes().ancestors();
+    cy.batch(() => {
+      cy.elements().removeClass('blass blassB n1 n2 hl gewaehlt kgewaehlt rein raus einstieg trenn fhl fhalb fkante');
+      cy.nodes().forEach(n => { if (!bleibt.contains(n) && !rahmen.contains(n)) n.addClass(n.isParent() ? 'blassB' : 'blass'); });
+      cy.edges().not(bleibt).addClass('blass');
+      nachbarn.addClass('fhalb');
+      e.addClass('fhl');
+    });
+  }
+  function hebeFuehrungHervor(e) {
+    cy.batch(() => {
+      e.removeClass('blass blassB n1 n2 fhalb').addClass('fhl');
+      e.ancestors().removeClass('blass blassB');
+    });
+  }
+
+  // Kästen der Modul- und Paketebene: Name in fester Mindestgröße auf dem Bildschirm (Klasse
+  // fname); die Schrift wächst beim Herauszoomen mit.
+  let namenRahmen = 0;
+  function namenGroesse() {
+    namenRahmen = 0;
+    if (!tour.f || !['modul', 'paket'].includes(zustand.ebene)) return;
+    const z = cy.zoom();
+    cy.batch(() => cy.nodes('[typ="gruppe"], [typ="paket"], [typ="sammel"], [typ="zu"]').forEach(n => {
+      if (n.scratch('_fs0') === undefined) n.scratch('_fs0', n.pstyle('font-size').pfValue);
+      n.addClass('fname').style('font-size', Math.max(n.scratch('_fs0'), NAME_MIN_PX / z));
+    }));
+  }
+  function ohneNamenGroesse() {
+    cy.batch(() => cy.nodes('.fname').forEach(n => { n.removeClass('fname').removeStyle('font-size'); n.removeScratch('_fs0'); }));
+  }
+  cy.on('zoom', () => { if (tour.f && !namenRahmen) namenRahmen = requestAnimationFrame(namenGroesse); });
+
+  // ---- Kamerafahrt (A10b): heraus, hinüber, hinein; Weiter während der Fahrt springt ans Ziel.
+  const fahrtAn = () => tour.fahrtSchalter && !ruhig();
+  function animiere(v) {
+    return new Promise(fertig => {
+      cy.animation({ zoom: v.zoom, pan: v.pan, duration: PHASE_MS, easing: 'ease-in-out-cubic' }).play().promise('completed').then(() => fertig(true));
+    });
+  }
+  async function fahre3(zielV, opt) {
+    const o = opt || {};
+    const fahrt = { phase: '', abbrechen: null };
+    const abbruch = new Promise(r => { fahrt.abbrechen = () => r(false); });
+    tour.fahrt = fahrt;
+    const v0 = ansichtJetzt();
+    const phasen = [];
+    if (!o.nurHinein) {
+      const c0 = mitteVon(v0), c1 = mitteVon(zielV);
+      const bb = o.bb || { w: 0, h: 0 };
+      // Heraus, bis vom Start aus auch das Ziel mit Rand im Bild ist; mindestens um ein Fünftel.
+      const zx = (cy.width() / 2 - RAND_FAHRT) / Math.max(1, Math.abs(c1.x - c0.x) + bb.w / 2);
+      const zy = (cy.height() / 2 - RAND_FAHRT) / Math.max(1, Math.abs(c1.y - c0.y) + bb.h / 2);
+      const z1 = Math.max(cy.minZoom(), Math.min(v0.zoom * 0.8, zielV.zoom * 0.8, zx, zy));
+      phasen.push(['heraus', um(c0, z1)], ['hinueber', um(c1, z1)]);
+    }
+    phasen.push(['hinein', zielV]);
+    const log = [];
+    for (const [was, v] of phasen) {
+      fahrt.phase = was;
+      document.documentElement.dataset.fahrt = was;
+      if (was === 'hinueber' && o.kante) o.kante.addClass('fkante');
+      const ok = await Promise.race([animiere(v), abbruch]);
+      log.push({ phase: was, zoom: cy.zoom(), pan: Object.assign({}, cy.pan()) });
+      if (!ok) break;
+    }
+    cy.stop(true, false);
+    cy.viewport(zielV);
+    tour.fahrten.push({ log, vorher: v0, ziel: zielV, abgebrochen: log.length < phasen.length });
+    if (tour.fahrt === fahrt) tour.fahrt = null;
+    delete document.documentElement.dataset.fahrt;
+  }
+  function brichFahrtAb() {
+    if (!tour.fahrt) return false;
+    tour.fahrt.abbrechen();
+    return true;
+  }
+  // Kamera zum Ziel: mit Fahrt (drei Phasen, nach einem Ansichtswechsel nur hinein) oder sofort.
+  async function kameraZu(zielV, opt) {
+    cy.stop(true, false);
+    if (!fahrtAn() || nahe(ansichtJetzt(), zielV)) { cy.viewport(zielV); return; }
+    await fahre3(zielV, opt);
+  }
+  function blende(an) {
+    const el = document.getElementById('cy');
+    if (!fahrtAn()) { el.style.opacity = ''; return Promise.resolve(); }
+    el.style.opacity = an ? '' : '0';
+    return new Promise(r => setTimeout(r, BLENDE_MS));
+  }
+
+  // ---- Stationen eines Schritts
+  // Folge je Schritt: [Überblick] + Stationen; ohne Stationen eine Position „ganz“ wie in A10.
+  // Liegen die Ids eines Schritts ohne Stationen zu weit auseinander, um zusammen lesbar ins Bild
+  // zu passen, werden sie zu Stationen ohne Text (Name und Beschreibung aus deutung.json).
+  function folgeDesSchritts(s) {
+    if (s.stationen.length) return (s.text ? [{ art: 'ueberblick' }] : []).concat(s.stationen.map(st => Object.assign({ art: 'station' }, st)));
+    const da = s.hervorheben.map(id => ({ id, e: fuehrungsElemente(id) })).filter(x => x.e.nonempty());
+    if (da.length > 1) {
+      const alle = da.reduce((c, x) => c.union(x.e), cy.collection());
+      if (passtZoom(alle, RAND_STATION) < zoomLesbar(alle)) {
+        return [{ art: 'ueberblick' }].concat(da.map(x => ({ art: 'station', id: x.id, text: '', sprechtext: '', automatisch: true })));
+      }
+    }
+    return [{ art: 'ganz' }];
+  }
+  const stationsNummer = k => tour.folge.slice(0, k + 1).filter(p => p.art === 'station').length;
+  const stationenZahl = () => tour.folge.filter(p => p.art === 'station').length;
+  // Position zur Nummer aus der Adresse (0: Überblick oder erste Position)
+  function positionZu(nummer) {
+    if (!nummer) return 0;
+    let n = 0;
+    for (let i = 0; i < tour.folge.length; i++) if (tour.folge[i].art === 'station' && ++n === nummer) return i;
+    return tour.folge.length - 1;
+  }
+
   // ---- Schritte
-  async function zeigeSchritt(nr, richtung) {
+  // station: Position im Schritt (Zahl), 'letzte' oder { station: n } (Nummer aus der Adresse)
+  async function zeigeSchritt(nr, station, richtung, opt) {
     const f = tour.f;
     if (!f) return;
     const r = richtung || 1;
+    if (nr < 0 && f.begriffe.length) { await zeigeBegriffe(); return; }
     let n = naechster(Math.max(0, Math.min(f.schritte.length - 1, nr)), r);
     if (n < 0) n = naechster(Math.max(0, Math.min(f.schritte.length - 1, nr)), -r);
     const lauf = ++tour.lauf;
     stoppeTakt();
     stoppeSprechen();
+    brichFahrtAb();
     if (n < 0) {
       fBox.innerHTML = `<div class="f-kopf"><span><b>Führung</b> · ${esc(f.titel)}</span></div><p class="f-hinweis">Alle Schritte dieser Führung sind kaputt: Ids fehlen in der Messung. Der Skill kann sie neu schreiben.</p><div class="f-knoepfe"><button type="button" class="btn" data-f="ende">Beenden</button></div>`;
       fBox.querySelector('[data-f="ende"]').addEventListener('click', () => beendeFuehrung());
@@ -2687,96 +2855,220 @@
       return;
     }
     const uebersprungen = [];
-    for (let i = nr; i !== n && i >= 0 && i < f.schritte.length; i += (n > nr ? 1 : -1)) if (kaputt(f, i)) uebersprungen.push(i + 1);
+    for (let i = Math.max(0, nr); i !== n && i >= 0 && i < f.schritte.length; i += (n > nr ? 1 : -1)) if (kaputt(f, i)) uebersprungen.push(i + 1);
+    const s = f.schritte[n];
+    document.documentElement.dataset.fuehrung = 'laeuft';
+    const neu = await oeffneAnsicht(s.ansicht, lauf, opt && opt.neu);
+    if (lauf !== tour.lauf || tour.f !== f) return;
     tour.nr = n;
     tour.uebersprungen = uebersprungen;
+    tour.folge = folgeDesSchritts(s);
+    tour.uebersicht = null;
+    const k = station === 'letzte' ? tour.folge.length - 1
+      : station && typeof station === 'object' ? positionZu(station.station)
+        : Math.max(0, Math.min(tour.folge.length - 1, station || 0));
+    await zeigeStation(k, { neu, lauf });
+  }
+  // Öffnet die Sprungadresse eines Schritts, wenn sie nicht schon offen ist; mit Fahrt blendet
+  // die Karte dabei aus und wieder ein. Ergebnis: ob die Ansicht neu ist.
+  async function oeffneAnsicht(ansicht, lauf, erzwingen) {
+    if (!erzwingen && tour.ansicht === ansicht && cy.nodes().nonempty()) return false;
+    const wechsel = cy.nodes().nonempty() && tour.ansicht !== null;
+    if (wechsel) await blende(false);
+    if (lauf !== tour.lauf) return true;
+    cy.elements().removeClass('fhl fhalb fkante');
+    kameraSofort = true;
+    try { await leseAdresse(ansicht); } finally { kameraSofort = false; }
+    tour.ansicht = ansicht;
+    tour.zuletzt = null;
+    namenGroesse();
+    if (wechsel) await blende(true);
+    return true;
+  }
+  async function zeigeStation(k, opt) {
+    const o = opt || {};
+    let lauf = o.lauf;
+    if (lauf === undefined) { lauf = ++tour.lauf; stoppeTakt(); stoppeSprechen(); }
+    const s = tour.f.schritte[tour.nr], p = tour.folge[k];
+    const vorher = tour.zuletzt;
+    tour.st = k;
+    tour.hervor = [];
+    tour.gesprochen = false;
+    document.documentElement.dataset.fuehrung = 'laeuft';
+    cy.elements().removeClass('fhl fhalb fkante');
+    const ids = p.art === 'station' ? [p.id] : p.art === 'ueberblick' ? tour.folge.filter(x => x.art === 'station').map(x => x.id) : s.hervorheben;
+    const els = ids.map(id => ({ id, e: fuehrungsElemente(id) }));
+    tour.fehlt = els.filter(x => x.e.empty()).map(x => x.id);
+    const e = els.reduce((c, x) => c.union(x.e), cy.collection());
+    let zielV = null;
+    if (p.art === 'station') zielV = e.nonempty() ? stationsZiel(e) : null;
+    else if (p.art === 'ueberblick') {
+      if (!tour.uebersicht) tour.uebersicht = o.neu || e.empty() ? ansichtJetzt() : ueberblickZiel(e);
+      zielV = tour.uebersicht;
+    } else if (e.nonempty()) {
+      // Wie in A10 bleibt der Ausschnitt der Ansicht, wenn alles darin lesbar zu sehen ist.
+      const jetzt = ansichtJetzt();
+      zielV = o.neu && imBild(e, jetzt) && jetzt.zoom >= zoomLesbar(e) ? jetzt : stationsZiel(e);
+    }
+    schreibeAdresse();
+    zeigeFuehrungsLeiste();
+    const kante = vorher && vorher.cy() === cy && e.nonempty() && p.art === 'station'
+      ? knotenVon(vorher).edgesWith(knotenVon(e)) : cy.collection();
+    if (zielV) await kameraZu(zielV, { nurHinein: o.neu, bb: e.nonempty() ? knotenVon(e).union(e).boundingBox() : null, kante });
+    if (lauf !== tour.lauf) return;
+    cy.elements().removeClass('fkante');
+    if (e.nonempty()) tour.zuletzt = e;
+    if (p.art === 'station') {
+      if (e.nonempty()) {
+        hebeStationHervor(e);
+        tour.hervor.push({ id: p.id, zeit: Math.round(performance.now()), elemente: e.map(x => x.id()).sort() });
+      }
+      document.documentElement.dataset.fuehrung = 'fertig';
+    } else {
+      const zuZeigen = els.filter(x => x.e.nonempty());
+      zuZeigen.forEach((x, i) => tour.takt.push(setTimeout(() => {
+        if (lauf !== tour.lauf) return;
+        hebeFuehrungHervor(x.e);
+        tour.hervor.push({ id: x.id, zeit: Math.round(performance.now()), elemente: x.e.map(y => y.id()).sort() });
+        if (i === zuZeigen.length - 1) document.documentElement.dataset.fuehrung = 'fertig';
+      }, i * HERVOR_TAKT)));
+      if (!zuZeigen.length) document.documentElement.dataset.fuehrung = 'fertig';
+    }
+    namenGroesse();
+    if (sprache.an) sprichSchritt(lauf);
+  }
+
+  // Vor Schritt 1: „Worum es geht“ mit den Begriffen der Führung (A10b).
+  async function zeigeBegriffe() {
+    const f = tour.f;
+    const lauf = ++tour.lauf;
+    stoppeTakt();
+    stoppeSprechen();
+    brichFahrtAb();
+    document.documentElement.dataset.fuehrung = 'laeuft';
+    const erster = naechster(0, 1);
+    if (erster >= 0) await oeffneAnsicht(f.schritte[erster].ansicht, lauf);
+    if (lauf !== tour.lauf) return;
+    tour.nr = -1;
+    tour.st = 0;
+    tour.folge = [{ art: 'begriffe' }];
+    tour.uebersprungen = [];
     tour.hervor = [];
     tour.fehlt = [];
     tour.gesprochen = false;
-    document.documentElement.dataset.fuehrung = 'laeuft';
-    const s = f.schritte[n];
-    zeigeFuehrungsLeiste();
-    const vorher = cy.nodes().nonempty() ? { zoom: cy.zoom(), pan: Object.assign({}, cy.pan()) } : null;
-    cy.elements().removeClass('fhl');
-    kameraSofort = true;
-    try { await leseAdresse(s.ansicht); } finally { kameraSofort = false; }
-    if (lauf !== tour.lauf || tour.f !== f) return;
+    cy.elements().removeClass('fhl fhalb fkante');
     schreibeAdresse();
-    cy.elements().removeClass('fhl');
-    const els = s.hervorheben.map(id => ({ id, e: fuehrungsElemente(id) }));
-    tour.fehlt = els.filter(x => x.e.empty()).map(x => x.id);
-    const alle = els.reduce((c, x) => c.union(x.e), cy.collection());
-    let nachher = { zoom: cy.zoom(), pan: Object.assign({}, cy.pan()) };
-    if (alle.nonempty() && !imBild(alle, nachher)) nachher = ziel(alle.union(alle.connectedNodes()), 60);
-    gleite(vorher, nachher);
     zeigeFuehrungsLeiste();
-    const zuZeigen = els.filter(x => x.e.nonempty());
-    zuZeigen.forEach((x, i) => tour.takt.push(setTimeout(() => {
-      if (lauf !== tour.lauf) return;
-      hebeFuehrungHervor(x.e);
-      tour.hervor.push({ id: x.id, zeit: Math.round(performance.now()), elemente: x.e.map(e => e.id()).sort() });
-      if (i === zuZeigen.length - 1) document.documentElement.dataset.fuehrung = 'fertig';
-    }, i * HERVOR_TAKT)));
-    if (!zuZeigen.length) document.documentElement.dataset.fuehrung = 'fertig';
+    document.documentElement.dataset.fuehrung = 'fertig';
     if (sprache.an) sprichSchritt(lauf);
   }
   function weiterSchritt() {
     if (!tour.f) return;
+    // Während einer Fahrt: sofort ans Ziel, nicht weiter.
+    if (brichFahrtAb()) return;
+    if (tour.nr >= 0 && tour.st < tour.folge.length - 1) { zeigeStation(tour.st + 1); return; }
     const n = naechster(tour.nr + 1, 1);
     if (n < 0) { if (tour.auto) { tour.auto = false; zeigeFuehrungsLeiste(); } return; }
-    zeigeSchritt(tour.nr + 1, 1);
+    zeigeSchritt(tour.nr + 1, 0, 1);
   }
   function zurueckSchritt() {
-    if (tour.f && naechster(tour.nr - 1, -1) >= 0) zeigeSchritt(tour.nr - 1, -1);
+    if (!tour.f) return;
+    brichFahrtAb();
+    if (tour.nr >= 0 && tour.st > 0) { zeigeStation(tour.st - 1); return; }
+    if (tour.nr >= 0 && naechster(tour.nr - 1, -1) >= 0) { zeigeSchritt(tour.nr - 1, 'letzte', -1); return; }
+    if (tour.nr >= 0 && tour.f.begriffe.length) zeigeBegriffe();
   }
-  async function starteFuehrung(name, nr) {
+  const hatZurueck = () => tour.nr >= 0 && (tour.st > 0 || naechster(tour.nr - 1, -1) >= 0 || tour.f.begriffe.length > 0);
+  const hatWeiter = () => tour.nr < 0 ? naechster(0, 1) >= 0 : tour.st < tour.folge.length - 1 || naechster(tour.nr + 1, 1) >= 0;
+
+  // nr: Schritt ab 0, -1 für „Worum es geht“ (nur mit Begriffen), null: Anfang der Führung.
+  async function starteFuehrung(name, nr, station) {
     const f = fuehrungNachName.get(name);
     if (!f) return;
     const neu = tour.f !== f;
     tour.f = f;
     tour.pause = false;
-    if (neu) tour.auto = false;
+    tour.ansicht = null;
+    tour.zuletzt = null;
+    tour.nr = 0;
+    tour.folge = [];
+    if (neu) { tour.auto = false; tour.begriffeOffen = false; }
     fBox.hidden = false;
     fKnopf.setAttribute('aria-pressed', 'true');
+    let start = nr === undefined || nr === null ? (f.begriffe.length ? -1 : 0) : nr;
+    if (start < 0 && !f.begriffe.length) start = 0;
     // Der Einstieg wird ein Eintrag im Verlauf; die Schritte ersetzen ihn.
-    const ziel = '#fuehrung=' + encodeURIComponent(f.name) + '&schritt=' + ((nr || 0) + 1);
+    const ziel = '#fuehrung=' + encodeURIComponent(f.name) + '&schritt=' + (start + 1);
     try { if (location.hash !== ziel && !/^#fuehrung=/.test(location.hash)) history.pushState(null, '', ziel); } catch (e) { /* ohne History */ }
-    await zeigeSchritt(nr || 0, 1);
+    await zeigeSchritt(start, station || 0, 1);
   }
   function beendeFuehrung(opt) {
     if (!tour.f) return;
     tour.lauf++;
+    brichFahrtAb();
     stoppeTakt();
     stoppeSprechen();
     tour.f = null;
     tour.auto = false;
+    tour.ansicht = null;
     fBox.hidden = true;
     fBox.innerHTML = '';
     fKnopf.setAttribute('aria-pressed', 'false');
-    cy.elements().removeClass('fhl');
+    cy.elements().removeClass('fhl fhalb fkante');
+    ohneNamenGroesse();
+    document.getElementById('cy').style.opacity = '';
     document.documentElement.dataset.fuehrung = 'aus';
     if (!opt || !opt.ohneAdresse) schreibeAdresse();
   }
 
   // ---- Leiste der Führung
+  // Kurzbeschreibung eines Knotens aus deutung.json: bei langem Text der erste Satz.
+  function kurzBeschreibung(id) {
+    const b = D.beschreibungen[id];
+    if (!b || !b.text) return '';
+    if (b.text.length <= 220) return b.text;
+    const m = /^.+?[.!?](?=\s|$)/.exec(b.text);
+    return m ? m[0] : b.text.slice(0, 220) + '…';
+  }
+  function begriffeHtml(f) {
+    return `<dl class="f-begriffe">${f.begriffe.map(b => `<dt>${esc(b.wort)}</dt><dd>${esc(b.erklaerung)}</dd>`).join('')}</dl>`;
+  }
   function zeigeFuehrungsLeiste() {
-    const f = tour.f, s = f.schritte[tour.nr];
-    const hinweise = [];
-    if (s.stand === 'veraltet') hinweise.push('Code hat sich geändert, Text evtl. veraltet.');
-    if (tour.uebersprungen.length) hinweise.push((tour.uebersprungen.length === 1 ? 'Schritt ' : 'Schritte ') + tour.uebersprungen.join(', ') + ' übersprungen: kaputt, eine Id fehlt in der Messung.');
-    if (tour.fehlt.length) hinweise.push('In dieser Ansicht nicht zu sehen: ' + tour.fehlt.map(name).join(', ') + '.');
-    const belege = (s.belege || []).map(b => `<li><code>${esc(b.datei)}:${esc(b.zeile)}</code> ${editorKnopf(b.datei, b.zeile, true)}</li>`).join('');
-    const zurueck = naechster(tour.nr - 1, -1) >= 0, weiter = naechster(tour.nr + 1, 1) >= 0;
-    fBox.innerHTML = `<div class="f-kopf"><span><b>Führung</b> · ${esc(f.titel)}</span><span data-f-zahl>Schritt ${tour.nr + 1} von ${f.schritte.length}</span></div>
-      <h2>${esc(s.titel)}</h2>
-      ${hinweise.map(h => `<p class="f-hinweis">${esc(h)}</p>`).join('')}
-      <p class="f-text">${esc(s.text)}</p>
-      ${belege ? `<div><p class="leer">Belege</p><ul class="liste kette">${belege}</ul></div>` : ''}
-      <div class="f-knoepfe"><button type="button" class="btn" data-f="zurueck"${zurueck ? '' : ' disabled'}>← Zurück</button><button type="button" class="btn" data-f="weiter"${weiter ? '' : ' disabled'}>Weiter →</button><button type="button" class="btn" data-f="ansicht" title="Ansicht dieses Schritts wiederherstellen">Ansicht</button><button type="button" class="btn" data-f="ende">Beenden</button></div>
+    const f = tour.f;
+    const knoepfe = `<div class="f-knoepfe"><button type="button" class="btn" data-f="zurueck"${hatZurueck() ? '' : ' disabled'}>← Zurück</button><button type="button" class="btn" data-f="weiter"${hatWeiter() ? '' : ' disabled'}>Weiter →</button>${tour.nr >= 0 ? '<button type="button" class="btn" data-f="ansicht" title="Ansicht dieser Station wiederherstellen">Ansicht</button>' : ''}${f.begriffe.length ? `<button type="button" class="btn" data-f="begriffe" aria-expanded="${tour.begriffeOffen}">Begriffe</button>` : ''}<button type="button" class="btn" data-f="ende">Beenden</button></div>`;
+    let kopf, inhalt;
+    if (tour.nr < 0) {
+      kopf = 'Vorab';
+      inhalt = `<h2>Worum es geht</h2><p class="f-text">${esc(f.frage)}</p><p class="leer">Diese Wörter kommen in der Führung vor:</p>${begriffeHtml(f)}`;
+    } else {
+      const s = f.schritte[tour.nr], p = tour.folge[tour.st] || { art: 'ganz' };
+      const hinweise = [];
+      if (s.stand === 'veraltet') hinweise.push('Code hat sich geändert, Text evtl. veraltet.');
+      if (tour.uebersprungen.length) hinweise.push((tour.uebersprungen.length === 1 ? 'Schritt ' : 'Schritte ') + tour.uebersprungen.join(', ') + ' übersprungen: kaputt, eine Id fehlt in der Messung.');
+      if (tour.fehlt.length) hinweise.push('In dieser Ansicht nicht zu sehen: ' + tour.fehlt.map(name).join(', ') + '.');
+      const belege = (s.belege || []).map(b => `<li><code>${esc(b.datei)}:${esc(b.zeile)}</code> ${editorKnopf(b.datei, b.zeile, true)}</li>`).join('');
+      kopf = 'Schritt ' + (tour.nr + 1) + ' von ' + f.schritte.length;
+      if (p.art === 'ueberblick') kopf += ' · Überblick';
+      if (p.art === 'station') kopf += ' · Station ' + stationsNummer(tour.st) + ' von ' + stationenZahl();
+      let text;
+      if (p.art === 'station') {
+        const t = p.automatisch ? kurzBeschreibung(p.id) || 'Noch keine Beschreibung.' : p.text;
+        text = `<p class="f-ort">${esc(name(p.id))}</p><p class="f-text">${esc(t)}</p>`;
+      } else text = `<p class="f-text">${esc(s.text)}</p>`;
+      inhalt = `<h2>${esc(s.titel)}</h2>${hinweise.map(h => `<p class="f-hinweis">${esc(h)}</p>`).join('')}${text}${belege ? `<div><p class="leer">Belege</p><ul class="liste kette">${belege}</ul></div>` : ''}`;
+    }
+    const offen = tour.begriffeOffen && tour.nr >= 0 && f.begriffe.length;
+    fBox.innerHTML = `<div class="f-kopf"><span><b>Führung</b> · ${esc(f.titel)}</span><span data-f-zahl>${esc(kopf)}</span></div>
+      ${inhalt}
+      ${offen ? `<div class="f-begriffe-box" id="f-begriffe"><p class="leer">Begriffe</p>${begriffeHtml(f)}</div>` : ''}
+      ${knoepfe}
       <div class="f-vorlesen" id="f-vorlesen"></div>`;
     fBox.querySelector('[data-f="zurueck"]').addEventListener('click', zurueckSchritt);
     fBox.querySelector('[data-f="weiter"]').addEventListener('click', weiterSchritt);
-    fBox.querySelector('[data-f="ansicht"]').addEventListener('click', () => zeigeSchritt(tour.nr, 1));
+    const ansicht = fBox.querySelector('[data-f="ansicht"]');
+    if (ansicht) ansicht.addEventListener('click', () => zeigeSchritt(tour.nr, tour.st, 1, { neu: true }));
+    const begriffe = fBox.querySelector('[data-f="begriffe"]');
+    if (begriffe) begriffe.addEventListener('click', () => { tour.begriffeOffen = !tour.begriffeOffen; zeigeFuehrungsLeiste(); });
     fBox.querySelector('[data-f="ende"]').addEventListener('click', () => beendeFuehrung());
     fBox.querySelectorAll('a[data-editor]').forEach(a => a.addEventListener('click', ev => { ev.preventDefault(); oeffneEditor(a.getAttribute('href')); }));
     zeigeVorlesen();
@@ -2785,12 +3077,19 @@
     const box = document.getElementById('f-vorlesen');
     if (!box) return;
     const aus = !!sprache.grund;
-    const titel = aus ? sprache.grund : 'Liest jeden Schritt mit einer Stimme dieses Rechners vor';
-    box.innerHTML = `<label class="${aus ? 'aus' : ''}" title="${esc(titel)}"><input type="checkbox" id="f-an"${aus ? ' disabled' : ''}${sprache.an ? ' checked' : ''}> Vorlesen</label>
+    const titel = aus ? sprache.grund : 'Liest jede Station mit einer Stimme dieses Rechners vor';
+    const fahrtTitel = ruhig() ? 'Aus: Das System wünscht weniger Bewegung.' : 'Zwischen zwei Stationen heraus- und wieder hineinzoomen';
+    box.innerHTML = `<label class="${ruhig() ? 'aus' : ''}" title="${esc(fahrtTitel)}"><input type="checkbox" id="f-fahrt"${ruhig() ? ' disabled' : ''}${fahrtAn() ? ' checked' : ''}> Kamerafahrt</label>
+      <label class="${aus ? 'aus' : ''}" title="${esc(titel)}"><input type="checkbox" id="f-an"${aus ? ' disabled' : ''}${sprache.an ? ' checked' : ''}> Vorlesen</label>
       <label class="${sprache.an ? '' : 'aus'}"><input type="checkbox" id="f-auto"${sprache.an ? '' : ' disabled'}${tour.auto ? ' checked' : ''}> Automatisch</label>
       <button type="button" class="btn" id="f-pause"${sprache.an ? '' : ' disabled'}>${tour.pause ? 'Fortsetzen' : 'Pause'}</button>
       ${aus ? `<span class="leer" id="f-grund">${esc(sprache.grund)}</span>` : `<select id="f-stimme" aria-label="Stimme">${sprache.stimmen.map((v, i) => `<option value="${i}"${v === sprache.stimme ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
       <label title="Geschwindigkeit">Tempo <input type="range" id="f-tempo" min="${TEMPO_MIN}" max="${TEMPO_MAX}" step="0.1" value="${sprache.tempo}"></label>`}`;
+    box.querySelector('#f-fahrt').addEventListener('change', e => {
+      tour.fahrtSchalter = e.target.checked;
+      try { localStorage.setItem('daidalos-fahrt', tour.fahrtSchalter ? 'an' : 'aus'); } catch (err) { /* ohne Speicher */ }
+      if (!tour.fahrtSchalter) brichFahrtAb();
+    });
     box.querySelector('#f-an').addEventListener('change', e => {
       sprache.an = e.target.checked && !!sprache.stimme;
       if (!sprache.an) { tour.auto = false; tour.pause = false; stoppeSprechen(); } else { tour.pause = false; sprichSchritt(tour.lauf); }
@@ -2823,7 +3122,48 @@
     });
   }
 
+  // ---- Sprechbarer Text (A10b)
+  // Ohne sprechtext bereinigt der Spieler den Text: Stelligkeit, Präfixe von Ids, Ordner von
+  // Pfaden und Dateiendungen fallen weg, # und Punkte in Bezeichnern werden Pausen, Klammern
+  // verschwinden, CamelCase und _ werden Wörter. Danach gilt die Aussprachetabelle (ganze Wörter).
+  const ENDUNGEN = /\.(?:kts|kt|java|cpp|cc|c|hpp|h|js|ts|py|json|toml|md|xml|gradle|txt|html|css)(?![\p{L}\p{N}_])/gu;
+  function bereinige(text) {
+    return String(text)
+      .replace(/([\p{L}\p{N}_>\])])\/\d+(?![\p{N}])/gu, '$1')
+      .replace(/\b(?:funktion|datei|modul|paket|ordner|kante|befund|sammel):+/g, '')
+      .replace(/(?:[\p{L}\p{N}_.-]+\/)+(?=[\p{L}\p{N}_])/gu, '')
+      .replace(ENDUNGEN, '')
+      .replace(/([\p{L}\p{N}_])#(?=[\p{L}\p{N}_[])/gu, '$1, ')
+      .replace(/[#`()[\]{}<>]/g, ' ')
+      .replace(/([\p{L}\p{N}_]{2,})\.(?=[\p{L}_]{2,})/gu, '$1, ')
+      .replace(/_+/g, ' ')
+      .replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')
+      .replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2')
+      .replace(/\s+([,.;:!?])/g, '$1')
+      .replace(/,(\s*,)+/g, ',')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
+  const AUSSPRACHE = Object.entries(E.aussprache || {}).map(([wort, ersatz]) =>
+    [new RegExp('(?<![\\p{L}\\p{N}_])' + wort.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}_])', 'giu'), ersatz]);
+  const sprich = text => AUSSPRACHE.reduce((t, [muster, ersatz]) => t.replace(muster, ersatz), text);
+  const sprechbar = (text, sprechtext) => sprich(sprechtext || bereinige(text || ''));
+  function sprechText() {
+    const f = tour.f;
+    if (tour.nr < 0) {
+      return ['Worum es geht. ' + sprechbar(f.frage), sprich('Ein paar Wörter vorab.')]
+        .concat(f.begriffe.map(b => b.sprechtext ? sprich(b.sprechtext) : sprechbar(b.wort + '. ' + b.erklaerung))).join(' ');
+    }
+    const s = f.schritte[tour.nr], p = tour.folge[tour.st] || { art: 'ganz' };
+    const titel = sprechbar(s.titel) + '. ';
+    if (p.art !== 'station') return titel + sprechbar(s.text, s.sprechtext);
+    const vorne = tour.st === 0 ? titel : '';
+    if (p.automatisch) return vorne + sprechbar(name(p.id)) + '. ' + sprechbar(kurzBeschreibung(p.id));
+    return vorne + sprechbar(p.text, p.sprechtext);
+  }
+
   // ---- Vorlesen (Web Speech API, nur lokale deutsche Stimmen)
+  const natuerlich = v => /natural|neural/i.test(v.name || '');
   function ladeStimmen() {
     const ss = window.speechSynthesis;
     if (!ss || typeof window.SpeechSynthesisUtterance !== 'function') {
@@ -2840,8 +3180,11 @@
     let gemerkt = null, tempo = null;
     try { gemerkt = localStorage.getItem('daidalos-stimme'); tempo = parseFloat(localStorage.getItem('daidalos-tempo')); } catch (e) { /* ohne Speicher */ }
     if (tempo >= TEMPO_MIN && tempo <= TEMPO_MAX) sprache.tempo = tempo;
-    sprache.stimme = sprache.stimmen.find(v => (v.voiceURI || v.name) === gemerkt) ||
-      sprache.stimmen.find(v => v.lang === 'de-DE') || sprache.stimmen[0] || null;
+    // Gemerkte Stimme, sonst lokale „Natural“- oder „Neural“-Stimmen (klingen besser), dann de-DE.
+    const st = sprache.stimmen;
+    sprache.stimme = st.find(v => (v.voiceURI || v.name) === gemerkt) ||
+      st.find(v => natuerlich(v) && v.lang === 'de-DE') || st.find(natuerlich) ||
+      st.find(v => v.lang === 'de-DE') || st[0] || null;
     if (!sprache.stimme) { sprache.an = false; tour.auto = false; }
     zeigeVorlesen();
   }
@@ -2861,8 +3204,7 @@
   function sprichSchritt(lauf) {
     stoppeSprechen();
     if (!sprache.an || !sprache.stimme || !tour.f) return;
-    const s = tour.f.schritte[tour.nr];
-    const u = new window.SpeechSynthesisUtterance(s.titel + '. ' + s.text);
+    const u = new window.SpeechSynthesisUtterance(sprechText());
     u.lang = 'de-DE';
     u.voice = sprache.stimme;
     u.rate = sprache.tempo;
@@ -2873,7 +3215,7 @@
       if (tour.auto && !tour.pause) planeWeiter(lauf);
     };
     tour.spricht = u;
-    tour.gesagt.push({ stimme: sprache.stimme.name, schritt: tour.nr + 1 });
+    tour.gesagt.push({ stimme: sprache.stimme.name, schritt: tour.nr + 1, station: tour.st });
     window.speechSynthesis.speak(u);
   }
   if (window.speechSynthesis) {
@@ -2928,7 +3270,14 @@
     fuehrung: {
       starte: starteFuehrung, weiter: weiterSchritt, zurueck: zurueckSchritt, beende: beendeFuehrung, ladeStimmen,
       HERVOR_TAKT, KAMERA_MS, AUTO_PAUSE,
-      stand: () => ({ name: tour.f ? tour.f.name : null, nr: tour.nr + 1, hervor: tour.hervor.slice(), fehlt: tour.fehlt.slice(), auto: tour.auto, pause: tour.pause }),
+      PHASE_MS, ZIEL_PX, NAME_MIN_PX, bereinige, sprechbar, sprechText: () => sprechText(), fahrtAn: () => fahrtAn(),
+      stand: () => ({
+        name: tour.f ? tour.f.name : null, nr: tour.nr + 1, st: tour.st,
+        station: tour.nr >= 0 && tour.folge[tour.st] && tour.folge[tour.st].art === 'station' ? stationsNummer(tour.st) : 0,
+        stationen: tour.nr >= 0 ? stationenZahl() : 0, folge: tour.folge.map(x => x.art + (x.id ? ' ' + x.id : '')),
+        hervor: tour.hervor.slice(), fehlt: tour.fehlt.slice(), auto: tour.auto, pause: tour.pause,
+        fahrt: tour.fahrt ? tour.fahrt.phase : null, fahrten: tour.fahrten.slice()
+      }),
       sprache: () => ({ an: sprache.an, grund: sprache.grund, stimme: sprache.stimme ? sprache.stimme.name : null, stimmen: sprache.stimmen.map(v => v.name), tempo: sprache.tempo, gesagt: tour.gesagt.slice() })
     }
   };
