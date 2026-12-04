@@ -122,3 +122,26 @@ def test_skill_ablauf_fuehrung() -> None:
     assert "Körper" in abschnitt  # Funktionskörper lesen
     assert "Nur in `docs/daidalos/`" in abschnitt or "nur in `docs/daidalos/`" in abschnitt.lower()
     assert (SKILL.parent / "vorlagen" / "fuehrung-beispiel.json").is_file()
+
+
+def test_skill_fuehrung_fuer_anfaenger() -> None:
+    """A10b: Zielgruppe, Stationen, Begriffe, Sprechtexte; Vorlage mit allen neuen Feldern."""
+    abschnitt = SKILL.read_text(encoding="utf-8").split("## Führung erstellen", 1)[1]
+    for wort in (
+        '"anfaenger"',
+        "stationen",
+        "begriffe",
+        "sprechtext",
+        "Alltagsbild",
+        "2 bis 5 kurze Sätze",
+        "Im Zweifel lieber\neinen Satz mehr",
+        "[fuehrung.aussprache]",
+        "Warnungen",
+    ):
+        assert wort in abschnitt, wort
+    vorlage = json.loads(
+        (SKILL.parent / "vorlagen" / "fuehrung-beispiel.json").read_text(encoding="utf-8")
+    )
+    assert vorlage["zielgruppe"] == "anfaenger" and vorlage["begriffe"]
+    assert any(s.get("stationen") for s in vorlage["schritte"])
+    assert any("sprechtext" in st for s in vorlage["schritte"] for st in s.get("stationen", []))

@@ -234,7 +234,16 @@ Funktion, `&weg=vor&tiefe=3` ihren Wirkungsweg.
 
 Bei Bitten wie „führe mich vom aufgelegten Stift bis zum Strich“, „zeig mir den Weg von … bis …“
 oder „erklär mir, wie … abläuft“ schreibst du eine **Führung**: 3 bis 15 Schritte, die die Karte
-der Reihe nach zeigt und erklärt. Eine Führung ist Deutung; es gelten alle festen Regeln oben.
+der Reihe nach zeigt und erklärt. Ein Schritt hat 1 bis 6 **Stationen**; die Karte fährt mit der
+Kamera von Station zu Station und erklärt jede einzeln. Eine Führung ist Deutung; es gelten alle
+festen Regeln oben.
+
+**Für wen?** `zielgruppe` ist `"anfaenger"`, wenn der Benutzer nichts anderes sagt. Nur auf
+ausdrücklichen Wunsch („für Entwickler“, „knapp“, „ich kenne Kotlin“) schreibst du `"erfahren"`:
+dann kürzer, Fachwörter ohne Alltagsbild, Codenamen erlaubt. Alles Folgende gilt für Anfänger.
+
+**Eigene Regel: Die Texte sind für Menschen, die nicht programmieren können. Im Zweifel lieber
+einen Satz mehr.**
 
 1. **Frage klären und Namen wählen.** Eine Frage in einem Satz, dazu ein `name` aus
    Kleinbuchstaben, Ziffern und `-` (etwa `stift-bis-strich`). Ist die Frage zu weit („erklär mir
@@ -249,24 +258,54 @@ der Reihe nach zeigt und erklärt. Eine Führung ist Deutung; es gelten alle fes
    ```
 
    den Weg zwischen den Funktionen. Dann die **Körper** der beteiligten Funktionen im Code lesen
-   (Zeilen aus Arbeitsblatt oder `daidalos aufrufe`). Ein Schritt erklärt nur, was du gelesen hast.
-3. **Ansichten zuordnen.** Jeder Schritt hat eine `ansicht`: eine Sprungadresse der Karte, wie ein
-   Mensch sie selbst aufruft. Wechsle zwischen Überblick und Nähe:
+   (Zeilen aus Arbeitsblatt oder `daidalos aufrufe`). Eine Station erklärt nur, was du gelesen
+   hast; auch jedes Alltagsbild muss zu dem passen, was der Code wirklich tut.
+3. **Ansichten und Stationen zuordnen.** Jeder Schritt hat eine `ansicht`: eine Sprungadresse der
+   Karte, wie ein Mensch sie selbst aufruft. Wechsle zwischen Überblick und Nähe:
    - Überblick: `#ebene=modul`, `#knoten=<modul-, paket- oder datei-id>`, `#befund=<id>`;
    - Nähe: `#funktion=<id>`, `#funktion=<id>&weg=vor&tiefe=2` (Wirkungsweg, `rueck` für Aufrufer),
      `#datei-funktionen=<pfad>`, `#grenze=<befund-id>` (Grenzkante der Markierung),
      `#ebene=funktion&von=<id>&nach=<id>` (Weg zwischen zwei Funktionen).
 
-   Werte URL-kodiert wie in der Karte (`:` als `%3A`, `/` als `%2F`, `#` als `%23`). Dazu je Schritt
-   `hervorheben`: 1 bis 8 Ids (Knoten, Befunde, Kanten), die die Karte nacheinander hervorhebt, in
-   der Reihenfolge, in der du sie erklärst. Eine Kante zwischen Funktionen heißt
-   `kante:ruft:<von-id>-><nach-id>:<rolle>`.
-4. **Texte schreiben.** Je Schritt ein `titel` (wenige Wörter) und ein `text` aus ein bis drei
-   kurzen Sätzen in einfacher Sprache. Fachwörter nur mit kurzer Erklärung. Keine Zahl, die nicht
-   aus der Messung stammt. Jeder Schritt hat mindestens einen Beleg `{"datei": "<pfad>", "zeile":
-   <n>}` auf die Stelle, die du gelesen hast. Die Texte werden auf Wunsch vorgelesen: Schreibe so,
-   wie man spricht, ohne Klammern und Listen.
-5. **Übernehmen und rendern.** Entwurf nach `docs/daidalos/fuehrung-entwurf.json` schreiben
+   Werte URL-kodiert wie in der Karte (`:` als `%3A`, `/` als `%2F`, `#` als `%23`). Dann je Schritt
+   `stationen`: 1 bis 6 Einträge `{"id": …, "text": …}` in der Reihenfolge, in der du erklärst.
+   Eine Station ist ein Knoten, eine Kante oder ein Befund, **den die Ansicht zeigt** (sonst warnt
+   `uebernehmen`). Eine Kante zwischen Funktionen heißt `kante:ruft:<von-id>-><nach-id>:<rolle>`.
+   Mehrere Stationen in derselben Ansicht sind gut: Die Kamera fährt dann sichtbar von einer zur
+   nächsten. Module, Pakete und Ordner sind nur ein Ort; sie veralten nie. Ein Schritt ohne
+   Stationen braucht `hervorheben` (1 bis 8 Ids, alle zugleich gezeigt) und ist für eine kurze
+   Zusammenfassung gedacht.
+4. **Texte schreiben (Anfänger).**
+   - `titel` des Schritts: wenige Wörter. `text` des Schritts (optional) ist die **Einleitung**,
+     die vor der ersten Station im Überblick steht: ein bis zwei Sätze, worum es in diesem Schritt
+     geht.
+   - Je Station **2 bis 5 kurze Sätze in Alltagssprache**. Zuerst *was* da passiert und *warum*,
+     erst danach *wie*.
+   - Jeder **Fachbegriff** wird beim ersten Vorkommen in der Führung mit einem **Alltagsbild**
+     erklärt: „Ein Thread ist wie ein eigener Mitarbeiter, der parallel arbeitet.“ „Ein Ringpuffer
+     ist wie ein Karussell mit festen Plätzen.“ Danach darfst du das Wort benutzen.
+   - **Codenamen** nur nennen, wenn man sie auf der Karte sieht, und im selben Satz sagen, was
+     sie tun: „`StrichEingabe.schreibe` – die Funktion, die den Punkt in den Ring legt“.
+   - **Keine Zahl ohne Einordnung**: nicht „Komplexität 14“, sondern „eine der verzweigtesten
+     Funktionen im Projekt (Komplexität 14)“. Zahlen nur aus der Messung.
+   - Ohne Klammern und Listen, so wie man spricht. Belege bleiben Pflicht: je Schritt mindestens
+     ein `{"datei": "<pfad>", "zeile": <n>}` auf die Stelle, die du gelesen hast.
+5. **Begriffe sammeln.** Auf oberster Ebene `begriffe`: je Fachbegriff, den die Führung benutzt,
+   `{"wort": "Thread", "erklaerung": "<Alltagsbild in ein bis zwei Sätzen>"}`. Die Karte zeigt sie
+   vor Schritt 1 als „Worum es geht“ und jederzeit über den Knopf „Begriffe“. Dieselben Bilder wie
+   in den Stationen.
+6. **Sprechtexte.** Die Texte werden auf Wunsch mit einer Stimme des Rechners vorgelesen. Enthält
+   ein `text` (Station, Schritt oder Begriff) Codenamen oder englische Wörter, schreibe zusätzlich
+   `sprechtext`: denselben Inhalt, nur zum Vorlesen, nie angezeigt.
+   - Bezeichner zerlegen oder umschreiben: „die Funktion, die den Punkt in den Ring schreibt“
+     statt `StrichEingabe.schreibe`.
+   - Englische Wörter durch den deutschen Ausdruck ersetzen („Arbeitsfaden“, „Zwischenspeicher“)
+     oder sprechbar schreiben („Thräd“). Häufige Wörter wie Thread, Buffer, Queue, Frame, Callback
+     ersetzt die Aussprachetabelle der Karte ohnehin; eigene Einträge gehören nach
+     `daidalos.toml`, `[fuehrung.aussprache]` (Benutzer fragen, du änderst die Datei nicht).
+   - Ohne `sprechtext` bereinigt die Karte selbst (`StrichEingabe.schreibe/5` → „Strich Eingabe,
+     schreibe“); das reicht für Texte ohne Codenamen.
+7. **Übernehmen und rendern.** Entwurf nach `docs/daidalos/fuehrung-entwurf.json` schreiben
    (Vorlage: `vorlagen/fuehrung-beispiel.json` neben dieser Datei; **ohne** `hashes`), dann
 
    ```
@@ -277,12 +316,16 @@ der Reihe nach zeigt und erklärt. Eine Führung ist Deutung; es gelten alle fes
 
    `uebernehmen` prüft Ids und Sprungadressen gegen die Messung, setzt die Hashes ein und schreibt
    `docs/daidalos/fuehrungen/<name>.json`. Bei Problemen endet es mit Exit-Code 2, nennt jedes und
-   schreibt nichts: korrigieren und erneut übernehmen. Den Entwurf danach löschen.
-   `daidalos fuehrung liste` zeigt alle Führungen mit Stand. Liegen Messung und Ausgabe nicht im
-   Standardordner: `--daten DATEI` und `--ausgabe ORDNER` (der Ordner mit `fuehrungen/`).
-6. **Link nennen.** Dem Benutzer `docs/daidalos/karte.html#fuehrung=<name>` nennen, dazu die Zahl
-   der Schritte und wie viele Funktionskörper du gelesen hast. Hinweis: Weiter mit → oder
-   Leertaste, „Vorlesen“ liest mit einer Stimme des eigenen Rechners vor.
+   schreibt nichts: korrigieren und erneut übernehmen. **Warnungen** („im Wirkungsweg der Ansicht
+   nicht erreichbar“, „kommt auf der Ebene … nicht vor“) heißen: Die Karte wird diese Station in
+   dieser Ansicht nicht zeigen. Wähle eine andere Ansicht oder eine andere Id und übernimm erneut.
+   Den Entwurf danach löschen. `daidalos fuehrung liste` zeigt alle Führungen mit Stand. Liegen
+   Messung und Ausgabe nicht im Standardordner: `--daten DATEI` und `--ausgabe ORDNER` (der Ordner
+   mit `fuehrungen/`).
+8. **Link nennen.** Dem Benutzer `docs/daidalos/karte.html#fuehrung=<name>` nennen, dazu die Zahl
+   der Schritte und Stationen, der erklärten Begriffe und wie viele Funktionskörper du gelesen
+   hast. Hinweis: Weiter mit → oder Leertaste, „Vorlesen“ liest mit einer Stimme des eigenen
+   Rechners vor, „Kamerafahrt“ lässt sich abschalten.
 
 **Veraltet und kaputt:** `daidalos fuehrung pruefen` meldet Schritte, deren Code sich geändert hat
 (veraltet: Text prüfen, Führung neu übernehmen) oder deren Ids fehlen (kaputt: Schritt neu
