@@ -183,8 +183,8 @@ def test_veraltet_nach_aenderung(ziel: Path, capsys: pytest.CaptureFixture[str])
     text = _ausgabe(capsys)
     assert f"{NAME}: veraltet" in text
     assert f"Schritt 4 veraltet: geändert: {STRICH}; geändert: {ZEICHNE}" in text
-    # Schritt 1 hebt das Modul hervor; sein Gruppen-Hash ändert sich mit jeder Datei darin.
-    assert "Schritt 1 veraltet: geändert: modul::kern" in text
+    # Schritt 1 hebt nur Module hervor: Sie sind ein Ort ohne Hash und veralten nie (A10b).
+    assert "Schritt 1 " not in text
     assert main(["fuehrung", "liste", str(ziel)]) == 0
     assert "(4 Schritte, veraltet)" in _ausgabe(capsys)
 
@@ -206,10 +206,10 @@ def test_kaputt_nach_entfernen_einer_funktion(
 
     # Zusammenfassung: eine Zeile unter Offen
     assert main(["zusammenfassung", str(ziel)]) == 0
-    assert f"- Führung `{NAME}` kaputt (Schritte 1, 2, 3, 4)" in _ausgabe(capsys)
+    assert f"- Führung `{NAME}` kaputt (Schritte 2, 3, 4)" in _ausgabe(capsys)
     assert main(["zusammenfassung", str(ziel), "--json"]) == 0
     offen = json.loads(_ausgabe(capsys))["offen"]["fuehrungen"]
-    assert offen == [{"name": NAME, "schritte": [1, 2, 3, 4], "stand": "kaputt"}]
+    assert offen == [{"name": NAME, "schritte": [2, 3, 4], "stand": "kaputt"}]
 
 
 def test_kaputte_datei_wird_gemeldet(ziel: Path, capsys: pytest.CaptureFixture[str]) -> None:

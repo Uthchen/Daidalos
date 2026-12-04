@@ -76,6 +76,12 @@ class DetektKonfiguration:
 
 
 @dataclass(frozen=True)
+class FuehrungsKonfiguration:
+    # Wort → sprechbare Schreibung, nur beim Vorlesen und nur auf ganzen Wörtern (seit A10b)
+    aussprache: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
 class Konfiguration:
     projekt: ProjektKonfiguration = field(default_factory=ProjektKonfiguration)
     scan: ScanKonfiguration = field(default_factory=ScanKonfiguration)
@@ -83,6 +89,7 @@ class Konfiguration:
     # ``None``: kein Abschnitt [markierungen], also keine Markierungs-Kette
     markierungen: MarkierungsKonfiguration | None = None
     detekt: DetektKonfiguration = field(default_factory=DetektKonfiguration)
+    fuehrung: FuehrungsKonfiguration = field(default_factory=FuehrungsKonfiguration)
     # Datei, aus der gelesen wurde; None, wenn keine vorhanden war.
     quelle: Path | None = None
 
@@ -97,6 +104,7 @@ _BEKANNT: dict[str, frozenset[str]] = {
     "editor": frozenset({"befehl", "link"}),
     "markierungen": frozenset({"annotationen", "ausnahmen", "ausgenommen"}),
     "detekt": frozenset({"sarif"}),
+    "fuehrung": frozenset({"aussprache"}),
 }
 
 
@@ -150,6 +158,7 @@ def lade_konfiguration(
             ausgenommen=_liste_von_texten(pfad, m, "markierungen", "ausgenommen"),
         )
     detekt = daten.get("detekt", {})
+    fuehrung = daten.get("fuehrung", {})
     return Konfiguration(
         projekt=ProjektKonfiguration(name=name),
         scan=ScanKonfiguration(
@@ -162,6 +171,7 @@ def lade_konfiguration(
         ),
         markierungen=markierungen,
         detekt=DetektKonfiguration(sarif=_liste_von_texten(pfad, detekt, "detekt", "sarif")),
+        fuehrung=FuehrungsKonfiguration(aussprache=_aussprache(pfad, fuehrung)),
         quelle=pfad,
     )
 
@@ -182,3 +192,14 @@ def _text(pfad: Path, abschnitt: dict[str, Any], name: str, schluessel: str, sta
     if not isinstance(wert, str):
         raise KonfigurationsFehler(f"{pfad}: [{name}].{schluessel} muss eine Zeichenkette sein")
     return wert
+
+
+def _aussprache(pfad: Path, abschnitt: dict[str, Any]) -> tuple[tuple[str, str], ...]:
+    wert = abschnitt.get("aussprache", {})
+    if not isinstance(wert, dict) or not all(
+        isinstance(v, str) and v.strip() and k.strip() for k, v in wert.items()
+    ):
+        raise KonfigurationsFehler(
+            f"{pfad}: [fuehrung.aussprache] muss Wörter auf nicht leere Texte abbilden"
+        )
+    return tuple(sorted(wert.items()))

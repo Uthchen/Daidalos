@@ -2,7 +2,9 @@
 
 Eine Führung schreibt der Skill; sie ist Deutung. Das Programm prüft nur Ids und Sprungadressen
 gegen die Messung, setzt die Hashes ein und meldet, welche Schritte **veraltet** (ein Hash stimmt
-nicht mehr) oder **kaputt** (eine Id fehlt) sind. Format: ``docs/datenformat.md``.
+nicht mehr) oder **kaputt** (eine Id fehlt) sind. Seit A10b: Stationen je Schritt, Begriffe,
+Sprechtexte, Zielgruppe; Module, Pakete und Ordner gelten nur als Ort (ohne Hash). Format:
+``docs/datenformat.md``.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from typing import Any
 from urllib.parse import parse_qsl
 
 from daidalos.ids import kanten_id as _kid
+from daidalos.karte_funktionen import funktionsblock
 from daidalos.render import strukturansicht
 
 SCHEMA_FUEHRUNG = 1
@@ -22,12 +25,21 @@ ORDNER = "fuehrungen"
 NAME_MUSTER = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 SCHRITTE_MIN, SCHRITTE_MAX = 3, 15
 HERVORHEBEN_MIN, HERVORHEBEN_MAX = 1, 8
+STATIONEN_MIN, STATIONEN_MAX = 1, 6
+BEGRIFFE_MAX = 30
+ZIELGRUPPEN = ("anfaenger", "erfahren")
+# Nur Dateien und Funktionen bekommen einen Hash; Module, Pakete und Ordner sind nur ein Ort (A10b).
+ARTEN_MIT_HASH = frozenset({"datei", "funktion"})
 TIEFE_MAX = 5
 # Sammelkasten „Weitere Ordner“ der Modulebene; die Karte kennt ihn als Knoten.
 SAMMEL = "sammel:ordner"
 
-_FELDER = frozenset({"schema", "name", "titel", "frage", "schritte"})
-_FELDER_SCHRITT = frozenset({"ansicht", "hervorheben", "titel", "text", "belege", "hashes"})
+_FELDER = frozenset({"schema", "name", "titel", "frage", "zielgruppe", "begriffe", "schritte"})
+_FELDER_SCHRITT = frozenset(
+    {"ansicht", "hervorheben", "stationen", "titel", "text", "sprechtext", "belege", "hashes"}
+)
+_FELDER_STATION = frozenset({"id", "text", "sprechtext"})
+_FELDER_BEGRIFF = frozenset({"wort", "erklaerung", "sprechtext"})
 _SCHLUESSEL_ANSICHT = frozenset(
     {
         "ebene",
@@ -47,6 +59,33 @@ _SCHLUESSEL_ANSICHT = frozenset(
 _EBENEN = frozenset({"modul", "paket", "datei", "funktion"})
 
 STAND_OK, STAND_VERALTET, STAND_KAPUTT = "ok", "veraltet", "kaputt"
+
+# Aussprache beim Vorlesen (seit A10b): Wort → Schreibung, die die lokalen deutschen Stimmen von
+# Windows (Hedda, Katja, Stefan) richtig sprechen. Geprüft mit den Phonemen der Stimme Hedda;
+# siehe docs/auftraege/A10b-bericht.md. ``[fuehrung.aussprache]`` ergänzt und überschreibt.
+STANDARD_AUSSPRACHE: dict[str, str] = {
+    "actual": "Äcktschual",
+    "Buffer": "Bafer",
+    "Callback": "Kollbäck",
+    "Callbacks": "Kollbäcks",
+    "Engine": "Endschin",
+    "Frame": "Freim",
+    "Frames": "Freims",
+    "Native": "Neitiw",
+    "Override": "Ohwerreid",
+    "Queue": "Kjuh",
+    "Shader": "Schäider",
+    "Thread": "Thräd",
+    "Threads": "Thräds",
+    "Touch": "Tatsch",
+}
+
+
+def aussprache(eigene: tuple[tuple[str, str], ...] = ()) -> dict[str, str]:
+    """Standardtabelle, ergänzt um ``[fuehrung.aussprache]``; nach Wort sortiert."""
+    tabelle = dict(STANDARD_AUSSPRACHE)
+    tabelle.update(eigene)
+    return dict(sorted(tabelle.items(), key=lambda p: (p[0].casefold(), p[0])))
 
 
 class FuehrungsFehler(Exception):
@@ -192,6 +231,41 @@ def _pruefe_belege(belege: Any, wo: str, index: Index, p: list[str]) -> None:
             p.append(f"{wo}: {datei} hat nur {zeilen} Zeilen (Beleg nennt {zeile})")
 
 
+def _pruefe_ids(ids: list[str], wo: str, index: Index, p: list[str]) -> None:
+    if len(set(ids)) != len(ids):
+        p.append(f"{wo} enthält eine Id doppelt")
+    for element_id in ids:
+        if not index.bekannt(element_id):
+            p.append(f"{wo}: unbekannte Id {element_id}")
+
+
+def _pruefe_sprechtext(objekt: dict[str, Any], wo: str, p: list[str]) -> None:
+    if "sprechtext" in objekt and not _nicht_leer(objekt["sprechtext"]):
+        p.append(f"{wo}: sprechtext muss ein nicht leerer Text sein")
+
+
+def _pruefe_stationen(stationen: Any, wo: str, index: Index, p: list[str]) -> None:
+    if not isinstance(stationen, list) or not STATIONEN_MIN <= len(stationen) <= STATIONEN_MAX:
+        p.append(f"{wo}: stationen braucht {STATIONEN_MIN} bis {STATIONEN_MAX} Einträge als Liste")
+        return
+    ids: list[str] = []
+    for nr, station in enumerate(stationen, 1):
+        wo_s = f"{wo}.stationen[{nr}]"
+        if not isinstance(station, dict):
+            p.append(f"{wo_s}: kein Objekt")
+            continue
+        for schluessel in sorted(set(station) - _FELDER_STATION):
+            p.append(f"{wo_s}: unbekannter Schlüssel {schluessel!r}")
+        if not isinstance(station.get("id"), str):
+            p.append(f"{wo_s}: braucht id")
+        else:
+            ids.append(station["id"])
+        if not _nicht_leer(station.get("text")):
+            p.append(f"{wo_s}: braucht text")
+        _pruefe_sprechtext(station, wo_s, p)
+    _pruefe_ids(ids, f"{wo}: stationen", index, p)
+
+
 def _pruefe_schritt(schritt: Any, nr: int, index: Index, p: list[str]) -> None:
     wo = f"schritte[{nr}]"
     if not isinstance(schritt, dict):
@@ -199,24 +273,52 @@ def _pruefe_schritt(schritt: Any, nr: int, index: Index, p: list[str]) -> None:
         return
     for schluessel in sorted(set(schritt) - _FELDER_SCHRITT):
         p.append(f"{wo}: unbekannter Schlüssel {schluessel!r}")
-    for feld in ("titel", "text"):
+    mit_stationen = "stationen" in schritt
+    # Mit Stationen ist text die Einleitung und darf fehlen; hervorheben ebenso.
+    pflicht = ("titel",) if mit_stationen else ("titel", "text")
+    for feld in pflicht:
         if not _nicht_leer(schritt.get(feld)):
             p.append(f"{wo}: braucht {feld}")
+    if mit_stationen and "text" in schritt and not _nicht_leer(schritt["text"]):
+        p.append(f"{wo}: text muss ein nicht leerer Text sein")
+    _pruefe_sprechtext(schritt, wo, p)
     p.extend(f"{wo}: {problem}" for problem in pruefe_ansicht(schritt.get("ansicht"), index))
     hervorheben = schritt.get("hervorheben")
-    if (
+    if hervorheben is None and mit_stationen:
+        pass
+    elif (
         not isinstance(hervorheben, list)
         or not HERVORHEBEN_MIN <= len(hervorheben) <= HERVORHEBEN_MAX
         or not all(isinstance(i, str) for i in hervorheben)
     ):
         p.append(f"{wo}: hervorheben braucht {HERVORHEBEN_MIN} bis {HERVORHEBEN_MAX} Ids als Liste")
     else:
-        if len(set(hervorheben)) != len(hervorheben):
-            p.append(f"{wo}: hervorheben enthält eine Id doppelt")
-        for element_id in hervorheben:
-            if not index.bekannt(element_id):
-                p.append(f"{wo}: unbekannte Id {element_id}")
+        _pruefe_ids(hervorheben, f"{wo}: hervorheben", index, p)
+    if mit_stationen:
+        _pruefe_stationen(schritt["stationen"], wo, index, p)
     _pruefe_belege(schritt.get("belege"), wo, index, p)
+
+
+def _pruefe_begriffe(begriffe: Any, p: list[str]) -> None:
+    if not isinstance(begriffe, list) or not 1 <= len(begriffe) <= BEGRIFFE_MAX:
+        p.append(f"begriffe: 1 bis {BEGRIFFE_MAX} Einträge als Liste")
+        return
+    woerter: list[str] = []
+    for nr, begriff in enumerate(begriffe, 1):
+        wo = f"begriffe[{nr}]"
+        if not isinstance(begriff, dict):
+            p.append(f"{wo}: kein Objekt")
+            continue
+        for schluessel in sorted(set(begriff) - _FELDER_BEGRIFF):
+            p.append(f"{wo}: unbekannter Schlüssel {schluessel!r}")
+        for feld in ("wort", "erklaerung"):
+            if not _nicht_leer(begriff.get(feld)):
+                p.append(f"{wo}: braucht {feld}")
+        _pruefe_sprechtext(begriff, wo, p)
+        if isinstance(begriff.get("wort"), str):
+            woerter.append(begriff["wort"].strip().casefold())
+    if len(set(woerter)) != len(woerter):
+        p.append("begriffe: ein Wort steht doppelt")
 
 
 def pruefe_entwurf(entwurf: Any, messung: dict[str, Any]) -> list[str]:
@@ -235,6 +337,10 @@ def pruefe_entwurf(entwurf: Any, messung: dict[str, Any]) -> list[str]:
     for feld in ("titel", "frage"):
         if not _nicht_leer(entwurf.get(feld)):
             p.append(f"braucht {feld}")
+    if "zielgruppe" in entwurf and entwurf["zielgruppe"] not in ZIELGRUPPEN:
+        p.append("zielgruppe: anfaenger oder erfahren")
+    if "begriffe" in entwurf:
+        _pruefe_begriffe(entwurf["begriffe"], p)
     schritte = entwurf.get("schritte")
     if not isinstance(schritte, list) or not SCHRITTE_MIN <= len(schritte) <= SCHRITTE_MAX:
         p.append(f"schritte: {SCHRITTE_MIN} bis {SCHRITTE_MAX} Schritte als Liste")
@@ -255,14 +361,34 @@ class EntwurfFehler(Exception):
         self.probleme = probleme
 
 
+def ids_des_schritts(schritt: dict[str, Any]) -> list[str]:
+    """Ids aus ``hervorheben`` und aus ``stationen``, ohne Wiederholung, in dieser Reihenfolge."""
+    ids: list[str] = []
+    hervorheben = schritt.get("hervorheben")
+    for element_id in hervorheben if isinstance(hervorheben, list) else []:
+        if isinstance(element_id, str) and element_id not in ids:
+            ids.append(element_id)
+    stationen = schritt.get("stationen")
+    for station in stationen if isinstance(stationen, list) else []:
+        element_id = station.get("id") if isinstance(station, dict) else None
+        if isinstance(element_id, str) and element_id not in ids:
+            ids.append(element_id)
+    return ids
+
+
+def _hat_hash(index: Index, element_id: str) -> bool:
+    k = index.knoten.get(element_id)
+    return k is not None and k["art"] in ARTEN_MIT_HASH and isinstance(k.get("hash"), str)
+
+
 def hashes_des_schritts(schritt: dict[str, Any], index: Index) -> dict[str, str]:
-    """Hashes aller Knoten aus ``hervorheben`` und der Dateien aus ``belege``; Knoten ohne
-    ``hash`` (Kanten, Befunde, implizite Konstruktoren) fehlen."""
+    """Hashes der Dateien und Funktionen aus ``hervorheben`` und ``stationen`` und der Dateien aus
+    ``belege``. Module, Pakete und Ordner sind nur ein Ort (seit A10b); Kanten, Befunde und Knoten
+    ohne ``hash`` (implizite Konstruktoren) fehlen."""
     hashes: dict[str, str] = {}
-    for element_id in schritt["hervorheben"]:
-        k = index.knoten.get(element_id)
-        if k is not None and isinstance(k.get("hash"), str):
-            hashes[element_id] = k["hash"]
+    for element_id in ids_des_schritts(schritt):
+        if _hat_hash(index, element_id):
+            hashes[element_id] = index.knoten[element_id]["hash"]
     for beleg in schritt["belege"]:
         wert = index.datei_hash(beleg["datei"])
         if isinstance(wert, str):
@@ -270,31 +396,49 @@ def hashes_des_schritts(schritt: dict[str, Any], index: Index) -> dict[str, str]
     return dict(sorted(hashes.items()))
 
 
+def _ohne_leer(objekt: dict[str, Any], felder: tuple[str, ...]) -> dict[str, Any]:
+    return {f: objekt[f] for f in felder if f in objekt}
+
+
 def uebernimm(entwurf: Any, messung: dict[str, Any]) -> dict[str, Any]:
-    """Geprüfte Führung mit eingesetzten Hashes; ``EntwurfFehler`` bei Problemen."""
+    """Geprüfte Führung mit eingesetzten Hashes; ``EntwurfFehler`` bei Problemen.
+
+    Optionale Felder (``zielgruppe``, ``begriffe``, ``stationen``, ``sprechtext``) stehen nur in der
+    Ausgabe, wenn der Entwurf sie hat; eine Führung im Format von A10 bleibt so unverändert."""
     probleme = pruefe_entwurf(entwurf, messung)
     if probleme:
         raise EntwurfFehler(probleme)
     index = Index.aus(messung)
     schritte = []
     for s in entwurf["schritte"]:
-        schritte.append(
-            {
-                "ansicht": s["ansicht"],
-                "belege": [{"datei": b["datei"], "zeile": b["zeile"]} for b in s["belege"]],
-                "hashes": hashes_des_schritts(s, index),
-                "hervorheben": list(s["hervorheben"]),
-                "text": s["text"],
-                "titel": s["titel"],
-            }
-        )
-    return {
+        schritt: dict[str, Any] = {
+            "ansicht": s["ansicht"],
+            "belege": [{"datei": b["datei"], "zeile": b["zeile"]} for b in s["belege"]],
+            "hashes": hashes_des_schritts(s, index),
+            "titel": s["titel"],
+        }
+        if "hervorheben" in s:
+            schritt["hervorheben"] = list(s["hervorheben"])
+        schritt.update(_ohne_leer(s, ("text", "sprechtext")))
+        if "stationen" in s:
+            schritt["stationen"] = [
+                _ohne_leer(st, ("id", "text", "sprechtext")) for st in s["stationen"]
+            ]
+        schritte.append(dict(sorted(schritt.items())))
+    fuehrung: dict[str, Any] = {
         "frage": entwurf["frage"],
         "name": entwurf["name"],
         "schema": SCHEMA_FUEHRUNG,
         "schritte": schritte,
         "titel": entwurf["titel"],
     }
+    if "zielgruppe" in entwurf:
+        fuehrung["zielgruppe"] = entwurf["zielgruppe"]
+    if "begriffe" in entwurf:
+        fuehrung["begriffe"] = [
+            _ohne_leer(b, ("wort", "erklaerung", "sprechtext")) for b in entwurf["begriffe"]
+        ]
+    return dict(sorted(fuehrung.items()))
 
 
 # ---------------------------------------------------------------- Lesen und Stand
@@ -348,7 +492,10 @@ def stand_des_schritts(schritt: Any, index: Index) -> tuple[str, list[str]]:
     gruende: list[str] = list(pruefe_ansicht(schritt.get("ansicht"), index))
     hervorheben = schritt.get("hervorheben")
     for element_id in hervorheben if isinstance(hervorheben, list) else []:
-        if not isinstance(element_id, str) or not index.bekannt(element_id):
+        if not isinstance(element_id, str):
+            gruende.append(f"Id fehlt: {element_id}")
+    for element_id in ids_des_schritts(schritt):
+        if not index.bekannt(element_id):
             gruende.append(f"Id fehlt: {element_id}")
     belege = schritt.get("belege")
     for beleg in belege if isinstance(belege, list) else []:
@@ -363,6 +510,9 @@ def stand_des_schritts(schritt: Any, index: Index) -> tuple[str, list[str]]:
         if k is None:
             # Ein Beleg kann auf eine Datei zeigen, die nicht in hervorheben steht.
             gruende.append(f"Id fehlt: {element_id}")
+        elif k["art"] not in ARTEN_MIT_HASH:
+            # Führungen aus A10 tragen noch Gruppen-Hashes; Module und Pakete sind nur ein Ort.
+            continue
         elif k.get("hash") != wert:
             gruende.append(f"geändert: {element_id}")
     if any(g.startswith("Id fehlt") for g in gruende):
@@ -395,8 +545,20 @@ def stand_der_fuehrung(fuehrung: dict[str, Any], index: Index) -> Stand:
     )
 
 
+def _text_oder_leer(objekt: dict[str, Any], feld: str) -> str:
+    wert = objekt.get(feld)
+    return wert if isinstance(wert, str) else ""
+
+
+def _liste(objekt: dict[str, Any], feld: str) -> list[Any]:
+    wert = objekt.get(feld)
+    return wert if isinstance(wert, list) else []
+
+
 def fuer_karte(fuehrungen: list[dict[str, Any]], messung: dict[str, Any]) -> list[dict[str, Any]]:
-    """Eingebetteter Block der Karte: je Führung Titel, Frage und Schritte mit ``stand``."""
+    """Eingebetteter Block der Karte: je Führung Titel, Frage, Begriffe und Schritte mit ``stand``.
+
+    Leere Felder werden zu ``""`` bzw. ``[]``; so braucht die Karte keine Sonderfälle."""
     index = Index.aus(messung)
     block = []
     for f in fuehrungen:
@@ -407,31 +569,228 @@ def fuer_karte(fuehrungen: list[dict[str, Any]], messung: dict[str, Any]) -> lis
                 s = {}
             schritte.append(
                 {
-                    "ansicht": s.get("ansicht") if isinstance(s.get("ansicht"), str) else "",
-                    "belege": [
-                        b
-                        for b in (s.get("belege") if isinstance(s.get("belege"), list) else [])
-                        if isinstance(b, dict)
-                    ],
-                    "hervorheben": [
-                        i
-                        for i in (
-                            s.get("hervorheben") if isinstance(s.get("hervorheben"), list) else []
-                        )
-                        if isinstance(i, str)
-                    ],
+                    "ansicht": _text_oder_leer(s, "ansicht"),
+                    "belege": [b for b in _liste(s, "belege") if isinstance(b, dict)],
+                    "hervorheben": [i for i in _liste(s, "hervorheben") if isinstance(i, str)],
+                    "sprechtext": _text_oder_leer(s, "sprechtext"),
                     "stand": stand,
-                    "text": s.get("text") if isinstance(s.get("text"), str) else "",
-                    "titel": s.get("titel") if isinstance(s.get("titel"), str) else "",
+                    "stationen": [
+                        {
+                            "id": st["id"],
+                            "sprechtext": _text_oder_leer(st, "sprechtext"),
+                            "text": _text_oder_leer(st, "text"),
+                        }
+                        for st in _liste(s, "stationen")
+                        if isinstance(st, dict) and isinstance(st.get("id"), str)
+                    ],
+                    "text": _text_oder_leer(s, "text"),
+                    "titel": _text_oder_leer(s, "titel"),
                 }
             )
         block.append(
             {
-                "frage": f.get("frage") if isinstance(f.get("frage"), str) else "",
+                "begriffe": [
+                    {
+                        "erklaerung": _text_oder_leer(b, "erklaerung"),
+                        "sprechtext": _text_oder_leer(b, "sprechtext"),
+                        "wort": b["wort"],
+                    }
+                    for b in _liste(f, "begriffe")
+                    if isinstance(b, dict) and isinstance(b.get("wort"), str)
+                ],
+                "frage": _text_oder_leer(f, "frage"),
                 "name": f["name"],
                 "schritte": schritte,
                 "stand": gesamtstand([s["stand"] for s in schritte]),
                 "titel": f.get("titel") if isinstance(f.get("titel"), str) else f["name"],
+                "zielgruppe": f.get("zielgruppe") if f.get("zielgruppe") in ZIELGRUPPEN else "",
             }
         )
     return block
+
+
+# ---------------------------------------------------------------- Warnungen zur Sichtbarkeit
+
+GRENZE_KAESTEN = 150  # wie GRENZE_KAESTEN in karte.js
+_WEG_ARTEN = frozenset({"ruft", "lesen", "schreiben"})
+_ZUGRIFFE = frozenset({"lesen", "schreiben"})
+
+
+def weg_erreichbar(messung: dict[str, Any], start: str, vor: bool, tiefe: int) -> set[str]:
+    """Funktions-Ids im Wirkungsweg der Karte (``#funktion=…&weg=…&tiefe=…``).
+
+    Dieselbe Breitensuche wie ``suche`` und ``berechneWeg`` in ``karte.js`` mit den Schaltern beim
+    Öffnen einer Sprungadresse: unsichere Kanten aus, Tests aus, Lesezugriffe nur ab einer
+    markierten Start-Funktion; höchstens ``GRENZE_KAESTEN`` Kästen (Tiefe wird verringert, sonst
+    die ersten nach Stufe und Id)."""
+    block = funktionsblock(messung)
+    if block is None:
+        return set()
+    f = {name: i for i, name in enumerate(block["felder"])}
+    test_bit, markiert_bit = block["merkmale"]["test"], block["merkmale"]["markiert"]
+    ids = [
+        "funktion:" + block["dateien"][z[f["datei"]]] + "#" + z[f["kurz"]]
+        for z in block["funktionen"]
+    ]
+    nr = {i: n for n, i in enumerate(ids)}
+    if start not in nr:
+        return set()
+    test = [bool(z[f["merkmale"]] & test_bit) for z in block["funktionen"]]
+    raus: list[list[tuple[int, int, str, bool]]] = [[] for _ in ids]
+    rein: list[list[tuple[int, int, str, bool]]] = [[] for _ in ids]
+    for v, n, a, s, *_ in block["kanten"]:
+        k = (v, n, block["arten"][a], bool(s))
+        raus[v].append(k)
+        rein[n].append(k)
+    start_nr = nr[start]
+    lesen = bool(block["funktionen"][start_nr][f["merkmale"]] & markiert_bit)
+
+    def sichtbar(k: tuple[int, int, str, bool]) -> bool:
+        return (lesen or k[2] not in _ZUGRIFFE) and k[3] and not test[k[0]]
+
+    def schritte(i: int) -> list[int]:
+        liste = raus[i] if vor else rein[i]
+        return [k[1] if vor else k[0] for k in liste if k[2] in _WEG_ARTEN and sichtbar(k)]
+
+    def erweiterung(i: int) -> list[int]:
+        liste = rein[i] if vor else raus[i]
+        return [
+            k[0] if vor else k[1]
+            for k in liste
+            if k[2] in ("ueberschreibt", "actual") and k[3] and not test[k[0]]
+        ]
+
+    def suche(t: int) -> dict[int, int]:
+        stufe = {start_nr: 0}
+
+        def erweitere(liste: list[int], d: int) -> None:
+            j = 0
+            while j < len(liste):
+                for ziel in erweiterung(liste[j]):
+                    if ziel not in stufe:
+                        stufe[ziel] = d
+                        liste.append(ziel)
+                j += 1
+
+        rand = [start_nr]
+        if not vor:
+            erweitere(rand, 0)
+        for d in range(t):
+            if not rand:
+                break
+            neu: list[int] = []
+            for x in sorted(rand):
+                for ziel in schritte(x):
+                    if ziel not in stufe:
+                        stufe[ziel] = d + 1
+                        neu.append(ziel)
+            erweitere(neu, d + 1)
+            rand = neu
+        return stufe
+
+    stufe = suche(tiefe)
+    while len(stufe) > GRENZE_KAESTEN and tiefe > 1:
+        tiefe -= 1
+        stufe = suche(tiefe)
+    if len(stufe) > GRENZE_KAESTEN:
+        behalten = sorted(stufe, key=lambda i: (stufe[i], ids[i]))[:GRENZE_KAESTEN]
+        stufe = {i: stufe[i] for i in behalten}
+    return {ids[i] for i in stufe}
+
+
+def _ebene_der_ansicht(werte: dict[str, str], index: Index) -> str:
+    """Ebene, die die Karte für eine Sprungadresse ohne ``weg`` zeigt."""
+    if werte.get("ebene") == "funktion" or {"funktion", "datei-funktionen", "grenze"} & set(werte):
+        return "funktion"
+    if "ebene" in werte:
+        return werte["ebene"]
+    if "befund" in werte:
+        beleg = index.befunde[werte["befund"]].get("beleg", {})
+        return beleg.get("ebene", "modul") if isinstance(beleg, dict) else "modul"
+    for schluessel in ("knoten", "von"):
+        if schluessel in werte:
+            return _ebene_des_knotens(werte[schluessel], index) or "modul"
+    enden = _kanten_enden(werte.get("kante", ""))
+    if enden is not None:
+        return _ebene_des_knotens(enden[0], index) or "modul"
+    return "modul"
+
+
+def _ebene_des_knotens(knoten_id: str, index: Index) -> str | None:
+    if knoten_id == SAMMEL:
+        return "modul"
+    k = index.knoten.get(knoten_id)
+    if k is None:
+        return None
+    return {"modul": "modul", "ordner": "modul", "paket": "paket"}.get(k["art"], k["art"])
+
+
+# Knotenarten, die eine Ebene als eigenen Kasten (oder Rahmen) zeigt.
+_ARTEN_JE_EBENE = {
+    "modul": frozenset({"modul", "ordner"}),
+    "paket": frozenset({"modul", "ordner", "paket"}),
+    "datei": frozenset({"modul", "ordner", "paket", "datei"}),
+    "funktion": frozenset({"datei", "funktion"}),
+}
+
+
+def _auf_ebene(element_id: str, ebene: str, index: Index) -> bool:
+    if element_id == SAMMEL:
+        return ebene == "modul"
+    if element_id in index.knoten:
+        return index.knoten[element_id]["art"] in _ARTEN_JE_EBENE.get(ebene, frozenset())
+    if element_id in index.befunde:
+        b = index.befunde[element_id]
+        beleg = b.get("beleg", {})
+        if b.get("regel") == "markierung-verlassen":
+            return ebene == "funktion"
+        return isinstance(beleg, dict) and beleg.get("ebene", ebene) == ebene
+    if element_id.startswith("kante:"):
+        teile = _kanten_enden(element_id)
+        return teile is not None and all(_auf_ebene(t, ebene, index) for t in teile)
+    return True
+
+
+def _kanten_enden(kanten_id: str) -> tuple[str, str] | None:
+    m = re.fullmatch(r"kante:[^:]+:(.+?)->(.+?)(?::(?:produktiv|test))?", kanten_id)
+    return (m.group(1), m.group(2)) if m else None
+
+
+def _im_weg(element_id: str, sichtbar: set[str], index: Index) -> bool:
+    """Zeigt ein Wirkungsweg mit den Funktionen ``sichtbar`` die Id (auch als Rahmen der Datei)?"""
+    if element_id in sichtbar or element_id in {dateiknoten_der_funktion(i) for i in sichtbar}:
+        return True
+    b = index.befunde.get(element_id)
+    if b is not None and b.get("regel") == "markierung-verlassen":
+        return {b["beleg"]["von"], b["beleg"]["nach"]} <= sichtbar
+    enden = _kanten_enden(element_id) if element_id.startswith("kante:") else None
+    return enden is not None and set(enden) <= sichtbar
+
+
+def warnungen(entwurf: dict[str, Any], messung: dict[str, Any]) -> list[str]:
+    """Ids aus ``hervorheben`` und ``stationen``, die die Ansicht ihres Schritts nicht zeigt.
+
+    Bei ``weg=`` dieselbe Breitensuche wie in der Karte, sonst: Kommt die Art der Id auf der Ebene
+    der Ansicht als eigener Kasten vor? Nur Warnungen; ``uebernehmen`` schreibt trotzdem."""
+    index = Index.aus(messung)
+    hinweise: list[str] = []
+    for nr, s in enumerate(entwurf.get("schritte", []), 1):
+        werte = dict(parse_qsl(s["ansicht"][1:], keep_blank_values=True))
+        if "weg" in werte:
+            tiefe = int(werte.get("tiefe", "3"))
+            sichtbar = weg_erreichbar(messung, werte["funktion"], werte["weg"] == "vor", tiefe)
+            for i in ids_des_schritts(s):
+                if not _im_weg(i, sichtbar, index):
+                    hinweise.append(
+                        f"schritte[{nr}]: {i} ist im Wirkungsweg der Ansicht nicht erreichbar"
+                    )
+            continue
+        ebene = _ebene_der_ansicht(werte, index)
+        for i in ids_des_schritts(s):
+            if not _auf_ebene(i, ebene, index):
+                hinweise.append(f"schritte[{nr}]: {i} kommt auf der Ebene {ebene} nicht vor")
+    return hinweise
+
+
+def dateiknoten_der_funktion(funktions_id: str) -> str:
+    return "datei:" + funktions_id.removeprefix("funktion:").split("#", 1)[0]

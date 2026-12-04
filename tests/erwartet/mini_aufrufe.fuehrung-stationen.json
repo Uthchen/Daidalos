@@ -1,0 +1,119 @@
+{
+  "begriffe": [
+    {
+      "erklaerung": "Ein Modul ist wie ein Raum in einer Werkstatt: Alles, was zusammengehört, liegt darin.",
+      "wort": "Modul"
+    },
+    {
+      "erklaerung": "Eine Funktion ist wie ein Rezept. Man ruft sie mit einem Namen auf, und sie erledigt eine feste Aufgabe.",
+      "wort": "Funktion"
+    },
+    {
+      "erklaerung": "Ein Thread ist wie ein eigener Mitarbeiter, der parallel arbeitet. Hier gibt es nur einen.",
+      "sprechtext": "Ein Arbeitsfaden ist wie ein eigener Mitarbeiter, der parallel arbeitet. Hier gibt es nur einen.",
+      "wort": "Thread"
+    }
+  ],
+  "frage": "Wie kommt ein Strich vom Werkzeug bis aufs Bild?",
+  "name": "strich-in-stationen",
+  "schema": 1,
+  "schritte": [
+    {
+      "ansicht": "#ebene=modul",
+      "belege": [
+        {
+          "datei": "app/src/main/kotlin/de/beispiel/app/Haupt.kt",
+          "zeile": 9
+        }
+      ],
+      "hashes": {
+        "datei:app/src/main/kotlin/de/beispiel/app/Haupt.kt": "sha256:92f1a26fdb7b400c6ee716e6c36120abc529ec27a31d2e7c112950756508ec61"
+      },
+      "stationen": [
+        {
+          "id": "modul::app",
+          "text": "Die App ist der Teil, den man bedient. Sie gibt Aufträge an den Kern weiter."
+        },
+        {
+          "id": "modul::kern",
+          "text": "Der Kern macht die eigentliche Arbeit. Er kennt die App nicht."
+        }
+      ],
+      "text": "Das Beispiel besteht aus zwei Modulen.",
+      "titel": "Zwei Räume"
+    },
+    {
+      "ansicht": "#funktion=funktion%3Akern%2Fsrc%2FcommonMain%2Fkotlin%2Fde%2Fbeispiel%2Faufrufe%2FWerkzeug.kt%23zeichneAlles%2F1&weg=vor&tiefe=2",
+      "belege": [
+        {
+          "datei": "kern/src/commonMain/kotlin/de/beispiel/aufrufe/Werkzeug.kt",
+          "zeile": 24
+        }
+      ],
+      "hashes": {
+        "datei:kern/src/commonMain/kotlin/de/beispiel/aufrufe/Werkzeug.kt": "sha256:cbc6f704ef1fb0867ba54b46511db57cc97c4d75b5fdb0cb00221f725db7107d",
+        "funktion:kern/src/commonMain/kotlin/de/beispiel/aufrufe/Strich.kt#Strich.zeichne/1": "sha256:0033b7e163298f1c21921fdd4bf7ad363da7e9a157c3ee745393ca5c18e7ff29",
+        "funktion:kern/src/commonMain/kotlin/de/beispiel/aufrufe/Werkzeug.kt#zeichneAlles/1": "sha256:90098311251122c1d60a5d0ddf1fa083c5e9b82373843f2cc89f88714d46fcb4"
+      },
+      "stationen": [
+        {
+          "id": "funktion:kern/src/commonMain/kotlin/de/beispiel/aufrufe/Werkzeug.kt#zeichneAlles/1",
+          "sprechtext": "Die Funktion, die alles zeichnet, bekommt einen Strich und lässt ihn dreimal zeichnen.",
+          "text": "zeichneAlles bekommt einen Strich und lässt ihn dreimal zeichnen."
+        },
+        {
+          "id": "kante:ruft:funktion:kern/src/commonMain/kotlin/de/beispiel/aufrufe/Werkzeug.kt#zeichneAlles/1->funktion:kern/src/commonMain/kotlin/de/beispiel/aufrufe/Strich.kt#Strich.zeichne/1:produktiv",
+          "text": "Dieser Pfeil ist der Auftrag: Zeichne dich."
+        },
+        {
+          "id": "funktion:kern/src/commonMain/kotlin/de/beispiel/aufrufe/Strich.kt#Strich.zeichne/1",
+          "text": "Strich.zeichne/1 malt den Strich. Das ist die Stelle, an der etwas sichtbar wird."
+        }
+      ],
+      "titel": "Dreimal zeichnen"
+    },
+    {
+      "ansicht": "#funktion=funktion%3Akern%2Fsrc%2FcommonMain%2Fkotlin%2Fde%2Fbeispiel%2Faufrufe%2FWerkzeug.kt%23zeichneAlles%2F1&weg=vor&tiefe=2",
+      "belege": [
+        {
+          "datei": "kern/src/commonMain/kotlin/de/beispiel/aufrufe/Werkzeug.kt",
+          "zeile": 30
+        }
+      ],
+      "hashes": {
+        "datei:kern/src/commonMain/kotlin/de/beispiel/aufrufe/Werkzeug.kt": "sha256:cbc6f704ef1fb0867ba54b46511db57cc97c4d75b5fdb0cb00221f725db7107d",
+        "funktion:kern/src/commonMain/kotlin/de/beispiel/aufrufe/Werkzeug.kt#fakultaet/1": "sha256:bb2e231594a62a698c347dd30aad3ae1aee1d92d3acabd5b25ed89f133c091b5"
+      },
+      "sprechtext": "Danach rechnet die Funktion noch etwas aus, das mit dem Bild nichts zu tun hat.",
+      "stationen": [
+        {
+          "id": "funktion:kern/src/commonMain/kotlin/de/beispiel/aufrufe/Werkzeug.kt#fakultaet/1",
+          "text": "fakultaet rechnet eine Zahl aus und ruft sich dabei selbst auf, wie eine Treppe, die man Stufe für Stufe hinabsteigt."
+        }
+      ],
+      "text": "Danach rechnet zeichneAlles noch etwas aus, das mit dem Bild nichts zu tun hat.",
+      "titel": "Nebenbei gerechnet"
+    },
+    {
+      "ansicht": "#ebene=datei",
+      "belege": [
+        {
+          "datei": "app/src/main/kotlin/de/beispiel/app/Bedienung.kt",
+          "zeile": 6
+        }
+      ],
+      "hashes": {
+        "datei:app/src/main/kotlin/de/beispiel/app/Bedienung.kt": "sha256:b5067b3dd3d229e831fb139131b6c7a2a38460a3a266d8eb59c231802ba5c191",
+        "datei:kern/src/jvmMain/kotlin/de/beispiel/aufrufe/Plattform.kt": "sha256:f160628f6eb62fc737fa0b4cf5ca81c9b0ff4f2e08ae5014aa19aef03470eac8"
+      },
+      "hervorheben": [
+        "datei:app/src/main/kotlin/de/beispiel/app/Bedienung.kt",
+        "datei:kern/src/jvmMain/kotlin/de/beispiel/aufrufe/Plattform.kt"
+      ],
+      "text": "Die Bedienung liegt in der App, die Anbindung an die Plattform ganz woanders im Kern.",
+      "titel": "Anfang und Ende"
+    }
+  ],
+  "titel": "Ein Strich, Station für Station",
+  "zielgruppe": "anfaenger"
+}

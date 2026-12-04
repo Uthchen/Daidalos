@@ -1,6 +1,6 @@
 # Datenformat
 
-Stand 2026-11-23 (A09). Diese Datei beschreibt `daidalos.json` (Ausgabe des Programms),
+Stand 2026-12-04 (A10b). Diese Datei beschreibt `daidalos.json` (Ausgabe des Programms),
 `deutung.json` (Ausgabe des Skills, vom Programm nur gelesen) und `daidalos.toml` (Konfiguration im
 Zielrepo). Jede Änderung am Format wird hier nachgetragen;
 inkompatible Änderungen erhöhen `schema`.
@@ -802,7 +802,58 @@ speichert. Das Programm erfindet keine Schritte.
 | `hervorheben` | 1 bis 8 verschiedene Ids von Knoten (auch Funktionen), Kanten oder Befunden, in der Reihenfolge, in der die Karte sie hervorhebt. Kanten der Funktionsebene als `kante:<art>:<von>-><nach>:<rolle>` (Ableitung seit A08) |
 | `titel`, `text` | nicht leer; `text` ein bis drei kurze Sätze (Regel des Skills, nicht geprüft) |
 | `belege` | mindestens ein Beleg `{ "datei": "<pfad>", "zeile": <n> }`; die Datei muss ein Datei-Knoten sein, `zeile` ≥ 1 und nicht größer als `zeilen` der Datei |
-| `hashes` | setzt das Programm: Knoten-Id → `hash` für jeden Knoten aus `hervorheben` und für die Datei jedes Belegs (Schlüssel `datei:<pfad>`). Knoten ohne `hash` (implizite Konstruktoren) sowie Kanten und Befunde fehlen |
+| `hashes` | setzt das Programm: Knoten-Id → `hash` für jede **Datei und Funktion** aus `hervorheben` und `stationen` und für die Datei jedes Belegs (Schlüssel `datei:<pfad>`). Module, Pakete und Ordner sind nur ein **Ort** und bekommen keinen Hash (seit A10b); Knoten ohne `hash` (implizite Konstruktoren) sowie Kanten und Befunde fehlen |
+
+**Seit A10b (rückwärtskompatibel, `schema` bleibt 1):**
+
+```json
+{
+  "zielgruppe": "anfaenger",
+  "begriffe": [
+    { "wort": "Thread", "erklaerung": "Ein Thread ist wie ein eigener Mitarbeiter, der parallel arbeitet.",
+      "sprechtext": "Ein Arbeitsfaden ist wie ein eigener Mitarbeiter, der parallel arbeitet." }
+  ],
+  "schritte": [
+    {
+      "ansicht": "#ebene=modul",
+      "titel": "Zwei Räume",
+      "text": "Einleitung, gelesen vor der ersten Station.",
+      "sprechtext": "Text nur zum Vorlesen.",
+      "stationen": [
+        { "id": "modul::app", "text": "Zwei bis fünf kurze Sätze.", "sprechtext": "…" }
+      ],
+      "belege": [{ "datei": "app/…/Haupt.kt", "zeile": 9 }]
+    }
+  ]
+}
+```
+
+| Feld | Bedeutung |
+| --- | --- |
+| `zielgruppe` | optional, `anfaenger` oder `erfahren`; der Skill schreibt ohne andere Bitte für `anfaenger`. Das Programm prüft nur den Wert |
+| `begriffe` | optional, 1 bis 30 Einträge `{ "wort", "erklaerung", "sprechtext"? }`; `wort` und `erklaerung` nicht leer, kein Wort doppelt (ohne Groß- und Kleinschreibung). Die Karte zeigt sie vor Schritt 1 als „Worum es geht“ und jederzeit über den Knopf „Begriffe“ |
+| `stationen` | optional je Schritt, 1 bis 6 Einträge `{ "id", "text", "sprechtext"? }`. `id` wie in `hervorheben` geprüft (bekannt, nicht doppelt im Schritt) und mit Hash wie dort. Mit Stationen sind `hervorheben` (dann 1 bis 8 Ids wie oben) und `text` optional; `text` ist die **Einleitung**, die als „Überblick“ vor der ersten Station steht |
+| `sprechtext` | optional je Schritt, je Station und je Begriff; nicht leer. Wird statt `text` (bzw. `wort. erklaerung`) vorgelesen, nie angezeigt |
+
+Optionale Felder stehen nur dann in der gespeicherten Führung, wenn der Entwurf sie hat; eine Führung
+im Format von A10 wird unverändert übernommen (bis auf die fehlenden Gruppen-Hashes).
+
+**Warnungen beim Übernehmen (seit A10b, Exit-Code 0, Meldung auf stderr, die Führung wird trotzdem
+geschrieben):** Für jede Id aus `hervorheben` und `stationen` prüft `uebernehmen`, ob die `ansicht`
+des Schritts sie zeigt.
+
+- Mit `weg=`: dieselbe Breitensuche wie die Karte beim Öffnen der Sprungadresse (unsichere Kanten
+  aus, Tests aus, Lesezugriffe nur ab einer markierten Start-Funktion, `ueberschreibt` und `actual`
+  wie in der Markierungs-Kette, höchstens 150 Kästen). Sichtbar sind die erreichten Funktionen,
+  ihre Dateien (als Rahmen), Kanten zwischen zwei erreichten Funktionen und Grenzkanten-Befunde,
+  deren beide Enden erreicht sind. Meldung:
+  `schritte[n]: <id> ist im Wirkungsweg der Ansicht nicht erreichbar`.
+- Sonst: Kommt die Art der Id auf der Ebene der Ansicht als eigener Kasten vor? Modulebene: Module,
+  Ordner, `sammel:ordner`; Paketebene: dazu Pakete; Dateiebene: dazu Dateien; Funktionsebene
+  (`funktion=`, `datei-funktionen=`, `grenze=`, `ebene=funktion`): Dateien und Funktionen. Kanten
+  über ihre beiden Enden, Befunde über `beleg.ebene` (Grenzkanten: Funktionsebene). Die Ebene der
+  Ansicht folgt aus `ebene`, sonst aus `befund`, `knoten`, `von` oder `kante`, sonst `modul`.
+  Meldung: `schritte[n]: <id> kommt auf der Ebene <ebene> nicht vor`.
 
 **Sprungadressen, die eine Führung nutzen darf** (Schlüssel und Prüfung gegen die Messung):
 `ebene` (`modul`, `paket`, `datei`, `funktion`), `knoten` (Knoten der Strukturansicht oder
@@ -824,8 +875,9 @@ Schlüssel sortiert); eine gleichnamige Führung wird ersetzt.
 
 - **kaputt:** Eine Id aus `hervorheben` oder aus `hashes`, eine Datei aus `belege` oder ein Teil
   der `ansicht` fehlt in der aktuellen Messung.
-- **veraltet:** Nicht kaputt, aber ein Hash aus `hashes` weicht vom aktuellen `hash` ab (der
-  Gruppen-Hash eines Moduls ändert sich mit jeder Datei darin).
+- **veraltet:** Nicht kaputt, aber ein Hash aus `hashes` weicht vom aktuellen `hash` ab. Hashes
+  von Modulen, Paketen und Ordnern (Führungen aus A10) werden nicht mehr verglichen: Diese Knoten
+  sind nur ein Ort und veralten nie (seit A10b). Auch die Ids aus `stationen` müssen existieren.
 - sonst **ok**. Eine Führung ist kaputt, wenn ein Schritt kaputt ist, sonst veraltet, wenn einer
   veraltet ist.
 
@@ -1051,9 +1103,11 @@ absoluten Pfade).
     `ersteZeile` die Kotlin-Zeile, bei `ueberschreibt`/`actual` `null`.
 - **Führungen (seit A10):** ein fünfter Block `<script type="application/json"
   id="daidalos-fuehrungen">` mit allen gültigen Führungen aus `fuehrungen/` im Ausgabeordner, nach
-  Name, als Liste `{ "name", "titel", "frage", "stand", "schritte": [{ "ansicht", "hervorheben",
-  "titel", "text", "belege", "stand" }] }` (ohne `hashes`; `stand` wie bei `daidalos fuehrung
-  pruefen`); ohne Führungen `[]`. Der Knopf „Führungen“ in der Kopfleiste (nur mit Führungen)
+  Name, als Liste `{ "name", "titel", "frage", "zielgruppe", "begriffe": [{ "wort", "erklaerung",
+  "sprechtext" }], "stand", "schritte": [{ "ansicht", "hervorheben", "titel", "text", "sprechtext",
+  "stationen": [{ "id", "text", "sprechtext" }], "belege", "stand" }] }` (ohne `hashes`; fehlende
+  Texte als `""`, fehlende Listen als `[]`; `stand` wie bei `daidalos fuehrung pruefen`); ohne
+  Führungen `[]`. Der Knopf „Führungen“ in der Kopfleiste (nur mit Führungen)
   zeigt in der Seitenleiste eine Liste mit Titel, Frage und Zahl der Schritte. Sprungadresse
   `#fuehrung=<name>[&schritt=n]` (n ab 1); während einer Führung bleibt sie in der Adresszeile
   stehen, auch wenn der Nutzer etwas auswählt. Über der Seitenleiste steht die Leiste der Führung
@@ -1069,7 +1123,44 @@ absoluten Pfade).
   `localService` `true` ist (Netzstimmen senden den Text an einen Dienst; Leitplanke 4); gibt es
   keine lokale deutsche Stimme, ist der Schalter aus und nennt den Grund. „Automatisch“ geht nach
   dem Ende des Vorlesens plus 1,5 s weiter, „Pause“ hält an. Stimme (`daidalos-stimme`, `voiceURI`)
-  und Tempo (`daidalos-tempo`, 0,8–1,4) merkt sich `localStorage`. `KARTE.md` hat nach dem
+  und Tempo (`daidalos-tempo`, 0,8–1,4) merkt sich `localStorage`.
+
+  **Seit A10b – Stationen und Kamerafahrt.** Jeder Schritt ist eine Folge von Positionen:
+  „Überblick“ (nur mit `text` und Stationen; die Ansicht mit allen Stationen hervorgehoben), dann
+  die Stationen; ein Schritt ohne Stationen ist eine Position wie in A10. „Weiter“ und „Zurück“ gehen
+  positionsweise, „Zurück“ am Anfang eines Schritts zur letzten Station des vorigen. Die Leiste zählt
+  „Schritt 3 von 11 · Station 2 von 4“ bzw. „· Überblick“. Sprungadresse
+  `#fuehrung=<name>&schritt=n&station=k` (k ab 1, `0` für den Überblick; Schritte ohne Stationen
+  ohne `station`). Hat die Führung `begriffe`, beginnt sie mit „Worum es geht“ (`schritt=0`: Frage
+  und Begriffe, in der Ansicht des ersten Schritts); `#fuehrung=<name>` ohne `schritt` beginnt dort.
+  Der Knopf „Begriffe“ blendet die Liste in der Leiste ein und aus.
+  Zwischen zwei Positionen derselben Ansicht fährt die Kamera in drei Phasen zu je 600 ms:
+  **heraus** um den Startpunkt, bis vom Start aus auch das Ziel mit 60 px Rand im Bild ist
+  (mindestens auf vier Fünftel des kleineren der beiden Zooms), **hinüber** bei diesem Zoom (die
+  Kante zwischen alter und neuer Station leuchtet auf, falls es eine gibt) und **hinein** auf das
+  Ziel. Ändert sich die Ansicht, blendet die Karte in 220 ms aus, öffnet die neue Ansicht, blendet
+  ein und zoomt nur noch hinein. Ziel einer Station: alles mit 80 px Rand im Bild, wenn die Schrift
+  dabei mindestens **14 px** hoch ist (höchstens bis Zoom 1,3), sonst Zoom für 14 px um die Mitte;
+  ein Behälter, der höher als das Bild wäre, mit seinem Namen oben im Bild. Die Station ist voll
+  hervorgehoben, ihre direkten Nachbarn halb (Deckkraft 0,55), der Rest blass. „Weiter“ während
+  einer Fahrt springt sofort ans Ziel; der Schalter „Kamerafahrt“ (`localStorage`
+  `daidalos-fahrt`, Standard an) und `prefers-reduced-motion` schalten die Fahrt ab, dann springt
+  die Kamera. Ein Schritt ohne Stationen, dessen Ids zusammen nicht mit 14 px Schrift ins Bild
+  passen, wird zu Überblick und je Id einer Station ohne Text: Name des Knotens und der
+  Beschreibung aus `deutung.json` (bei mehr als 220 Zeichen der erste Satz). Während einer Führung
+  haben Kästen der Modul- und Paketebene die Klasse `fname`: Ihr Name ist auf dem Bildschirm
+  mindestens 13 px hoch und wächst beim Herauszoomen mit.
+
+  **Seit A10b – Vorlesen.** Gelesen wird `sprechtext`, sonst der bereinigte `text`: `/n`
+  (Stelligkeit), Präfixe von Ids (`funktion:` usw.), Ordner eines Pfads und Dateiendungen fallen
+  weg; `#` zwischen Namen und Punkte in Bezeichnern (beide Seiten mindestens zwei Zeichen) werden
+  zu „, “ (Pause); Klammern, `#` und Backticks fallen weg; CamelCase und `_` werden Wörter
+  (`StrichEingabe.schreibe/5` → „Strich Eingabe, schreibe“). Danach ersetzt die Aussprachetabelle
+  (Block der Einstellungen, Schlüssel `aussprache`) ganze Wörter ohne Rücksicht auf Groß- und
+  Kleinschreibung, nur beim Vorlesen. Eine Station wird ohne den Titel des Schritts gelesen, außer
+  sie ist die erste Position; „Worum es geht“ liest Frage und Begriffe (`sprechtext` des Begriffs
+  oder `wort. erklaerung`). Unter den lokalen deutschen Stimmen wird nach der gemerkten eine mit
+  „Natural“ oder „Neural“ im Namen bevorzugt, dann `de-DE`. `KARTE.md` hat nach dem
   Überblick den Abschnitt „Führungen“: je Führung der Titel als Link `karte.html#fuehrung=<name>`,
   die Frage und die Schritt-Titel als nummerierte Liste (veraltete mit „*(Code geändert, Text evtl.
   veraltet)*“, kaputte mit „*(kaputt, wird übersprungen)*“); ohne Führungen fehlt er.
@@ -1123,6 +1214,11 @@ sarif = ["**/build/reports/detekt/*.sarif"]
 befehl = "code -g {datei}:{zeile}"
 # Vorlage für „Im Editor öffnen“ in karte.html
 link = "vscode://file/{pfad}:{zeile}"
+
+[fuehrung.aussprache]
+# Wort = Schreibung zum Vorlesen; nur ganze Wörter, nur beim Vorlesen
+"Thread" = "Thräd"
+"Buffer" = "Baffer"
 ```
 
 | Schlüssel | Typ | Standard | Bedeutung |
@@ -1136,6 +1232,29 @@ link = "vscode://file/{pfad}:{zeile}"
 | `[markierungen].ausnahmen` | Liste von Texten | `[]` | seit A08 |
 | `[markierungen].ausgenommen` | Liste von Texten | `[]` | seit A08, gitwildmatch |
 | `[detekt].sarif` | Liste von Texten | `[]` | seit A08, gitwildmatch; leer: kein `ziel.detekt` |
+| `[fuehrung.aussprache]` | Tabelle Wort → nicht leerer Text | Standardtabelle | seit A10b; ergänzt und überschreibt die Standardtabelle unten. `daidalos render` bettet die Tabelle nur ein, wenn es Führungen gibt |
+
+**Standardtabelle der Aussprache** (mitgeliefert, `STANDARD_AUSSPRACHE` in `fuehrung.py`). Gewählt
+nach den Phonemen, die die Windows-Stimme Hedda für jede Schreibung erzeugt (Probe in A10b, siehe
+Bericht); Wörter, die die Stimme schon richtig spricht (etwa `Interface`, `Update`, `Loop`,
+`Pipeline`), fehlen.
+
+| Wort | Schreibung |
+| --- | --- |
+| `actual` | `Äcktschual` |
+| `Buffer` | `Bafer` |
+| `Callback` | `Kollbäck` |
+| `Callbacks` | `Kollbäcks` |
+| `Engine` | `Endschin` |
+| `Frame` | `Freim` |
+| `Frames` | `Freims` |
+| `Native` | `Neitiw` |
+| `Override` | `Ohwerreid` |
+| `Queue` | `Kjuh` |
+| `Shader` | `Schäider` |
+| `Thread` | `Thräd` |
+| `Threads` | `Thräds` |
+| `Touch` | `Tatsch` |
 
 - Unbekannte Abschnitte und Schlüssel: Warnung auf stderr, kein Abbruch.
 - Falsche Typen oder ungültiges TOML: Fehlermeldung mit Dateiname und Schlüssel, Exit-Code 2.

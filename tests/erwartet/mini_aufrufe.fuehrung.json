@@ -12,9 +12,7 @@
         }
       ],
       "hashes": {
-        "datei:app/src/main/kotlin/de/beispiel/app/Haupt.kt": "sha256:92f1a26fdb7b400c6ee716e6c36120abc529ec27a31d2e7c112950756508ec61",
-        "modul::app": "sha256:0bbcf545408799ed2d655e7bc99b7369bb7ca3d6da46dca4bec21d308fd43e9f",
-        "modul::kern": "sha256:35c5c34d8ee1caceeb0fd5d63cd08ec529a177d2612cd90f36fffd8463864354"
+        "datei:app/src/main/kotlin/de/beispiel/app/Haupt.kt": "sha256:92f1a26fdb7b400c6ee716e6c36120abc529ec27a31d2e7c112950756508ec61"
       },
       "hervorheben": [
         "modul::app",

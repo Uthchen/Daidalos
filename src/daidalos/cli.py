@@ -26,6 +26,7 @@ from daidalos.fuehrung import (
     NAME_MUSTER,
     STAND_OK,
     Index,
+    aussprache,
     fuer_karte,
     lies_fuehrungen,
     stand_der_fuehrung,
@@ -33,6 +34,7 @@ from daidalos.fuehrung import (
 from daidalos.fuehrung import ORDNER as FUEHRUNGS_ORDNER
 from daidalos.fuehrung import EntwurfFehler as FuehrungsEntwurfFehler
 from daidalos.fuehrung import uebernimm as uebernimm_fuehrung
+from daidalos.fuehrung import warnungen as fuehrungs_warnungen
 from daidalos.konfiguration import (
     DATEINAME,
     Konfiguration,
@@ -392,7 +394,9 @@ def _befehl_render(argumente: argparse.Namespace) -> int:
     beginn = time.perf_counter()
     fuehrungen = _fuehrungen_fuer_karte(ausgabe / FUEHRUNGS_ORDNER, messung)
     einstellungen = einstellungen_fuer_karte(
-        konfiguration.editor.link, wurzel_relativ(ziel, ausgabe)
+        konfiguration.editor.link,
+        wurzel_relativ(ziel, ausgabe),
+        aussprache(konfiguration.fuehrung.aussprache) if fuehrungen else None,
     )
     karte = baue_karte(
         messung,
@@ -682,6 +686,8 @@ def _befehl_fuehrung(argumente: argparse.Namespace) -> int:
             print(f"  {problem}", file=sys.stderr)
         return EXIT_BEDIENFEHLER
     if argumente.fuehrung_befehl == "uebernehmen":
+        for warnung in fuehrungs_warnungen(neu, messung):
+            print(f"Warnung: {warnung}", file=sys.stderr)
         pfad = ordner / f"{neu['name']}.json"
         schreibe_json(neu, pfad)
         hashes = sum(len(s["hashes"]) for s in neu["schritte"])

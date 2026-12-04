@@ -192,9 +192,15 @@ def wurzel_relativ(ziel: Path, ausgabe: Path) -> str | None:
     return "/".join([".."] * len(teile)) or "."
 
 
-def einstellungen_fuer_karte(editor_link: str, wurzel: str | None) -> dict[str, Any]:
-    """Einstellungen für die Karte; keine Messung, deshalb nicht in ``daidalos.json``."""
-    return {"editor_link": editor_link, "wurzel": wurzel}
+def einstellungen_fuer_karte(
+    editor_link: str, wurzel: str | None, aussprache: dict[str, str] | None = None
+) -> dict[str, Any]:
+    """Einstellungen für die Karte; keine Messung, deshalb nicht in ``daidalos.json``.
+    ``aussprache`` (seit A10b) nur, wenn es Führungen gibt."""
+    einstellungen: dict[str, Any] = {"editor_link": editor_link, "wurzel": wurzel}
+    if aussprache is not None:
+        einstellungen["aussprache"] = aussprache
+    return einstellungen
 
 
 def baue_karte(
