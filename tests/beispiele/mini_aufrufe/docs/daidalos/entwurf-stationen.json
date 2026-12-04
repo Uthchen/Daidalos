@@ -14,8 +14,8 @@
     },
     {
       "wort": "Thread",
-      "erklaerung": "Ein Thread ist wie ein eigener Mitarbeiter, der parallel arbeitet. Hier gibt es nur einen.",
-      "sprechtext": "Ein Arbeitsfaden ist wie ein eigener Mitarbeiter, der parallel arbeitet. Hier gibt es nur einen."
+      "erklaerung": "Ein Thread ist eine eigene Befehlsfolge, die der Prozessor neben anderen abarbeitet. Hier gibt es nur einen.",
+      "sprechtext": "Ein Arbeitsfaden ist eine eigene Befehlsfolge, die der Prozessor neben anderen abarbeitet. Hier gibt es nur einen."
     }
   ],
   "schritte": [

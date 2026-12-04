@@ -810,8 +810,8 @@ speichert. Das Programm erfindet keine Schritte.
 {
   "zielgruppe": "anfaenger",
   "begriffe": [
-    { "wort": "Thread", "erklaerung": "Ein Thread ist wie ein eigener Mitarbeiter, der parallel arbeitet.",
-      "sprechtext": "Ein Arbeitsfaden ist wie ein eigener Mitarbeiter, der parallel arbeitet." }
+    { "wort": "Thread", "erklaerung": "Ein Thread ist eine eigene Befehlsfolge, die der Prozessor neben anderen abarbeitet.",
+      "sprechtext": "Ein Arbeitsfaden ist eine eigene Befehlsfolge, die der Prozessor neben anderen abarbeitet." }
   ],
   "schritte": [
     {

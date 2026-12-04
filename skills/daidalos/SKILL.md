@@ -240,7 +240,7 @@ festen Regeln oben.
 
 **Für wen?** `zielgruppe` ist `"anfaenger"`, wenn der Benutzer nichts anderes sagt. Nur auf
 ausdrücklichen Wunsch („für Entwickler“, „knapp“, „ich kenne Kotlin“) schreibst du `"erfahren"`:
-dann kürzer, Fachwörter ohne Alltagsbild, Codenamen erlaubt. Alles Folgende gilt für Anfänger.
+dann kürzer, Fachwörter ohne Bild, Codenamen erlaubt. Alles Folgende gilt für Anfänger.
 
 **Eigene Regel: Die Texte sind für Menschen, die nicht programmieren können. Im Zweifel lieber
 einen Satz mehr.**
@@ -259,7 +259,7 @@ einen Satz mehr.**
 
    den Weg zwischen den Funktionen. Dann die **Körper** der beteiligten Funktionen im Code lesen
    (Zeilen aus Arbeitsblatt oder `daidalos aufrufe`). Eine Station erklärt nur, was du gelesen
-   hast; auch jedes Alltagsbild muss zu dem passen, was der Code wirklich tut.
+   hast; auch jedes Bild muss zu dem passen, was der Code wirklich tut.
 3. **Ansichten und Stationen zuordnen.** Jeder Schritt hat eine `ansicht`: eine Sprungadresse der
    Karte, wie ein Mensch sie selbst aufruft. Wechsle zwischen Überblick und Nähe:
    - Überblick: `#ebene=modul`, `#knoten=<modul-, paket- oder datei-id>`, `#befund=<id>`;
@@ -281,9 +281,19 @@ einen Satz mehr.**
      geht.
    - Je Station **2 bis 5 kurze Sätze in Alltagssprache**. Zuerst *was* da passiert und *warum*,
      erst danach *wie*.
-   - Jeder **Fachbegriff** wird beim ersten Vorkommen in der Führung mit einem **Alltagsbild**
-     erklärt: „Ein Thread ist wie ein eigener Mitarbeiter, der parallel arbeitet.“ „Ein Ringpuffer
-     ist wie ein Karussell mit festen Plätzen.“ Danach darfst du das Wort benutzen.
+   - Jeder **Fachbegriff** wird beim ersten Vorkommen in der Führung mit einem **Bild nah an der
+     Hardware** erklärt: was Prozessor, Speicher oder Bildschirm dabei wirklich tun. „Ein Thread ist
+     eine eigene Befehlsfolge, die der Prozessor neben anderen abarbeitet.“ „Ein Ringpuffer ist ein
+     fester Speicherbereich, in dem nach dem letzten Platz wieder der erste beschrieben wird.“
+     **Keine Vermenschlichung** (keine Mitarbeiter, Boten oder Postfächer) und nicht kindlich:
+     Die Leser programmieren nicht, verstehen aber Technik. Danach darfst du das Wort benutzen.
+   - **Zusammenhänge zuerst.** Keine Station steht für sich: Sag in jeder, woher sie ihre Daten
+     bekommt oder wer sie aufruft und wohin es danach geht, und benenne dabei die Datei oder
+     Funktion der vorigen Station. Gehören mehrere Funktionen zu einem Ablauf, erkläre sie als
+     **Funktionskomplex** zusammen. Eine **Drehscheibe** (ein Knoten mit vielen ein- oder
+     ausgehenden Verbindungen) darf mehrfach Station sein, jedes Mal mit einer anderen Verbindung;
+     das ist besser als ein Sprung zu einem Knoten ohne sichtbaren Bezug. Die Einleitung eines
+     Schritts sagt, an welcher Stelle er an den vorigen anschließt.
    - **Codenamen** nur nennen, wenn man sie auf der Karte sieht, und im selben Satz sagen, was
      sie tun: „`StrichEingabe.schreibe` – die Funktion, die den Punkt in den Ring legt“.
    - **Keine Zahl ohne Einordnung**: nicht „Komplexität 14“, sondern „eine der verzweigtesten
@@ -291,7 +301,7 @@ einen Satz mehr.**
    - Ohne Klammern und Listen, so wie man spricht. Belege bleiben Pflicht: je Schritt mindestens
      ein `{"datei": "<pfad>", "zeile": <n>}` auf die Stelle, die du gelesen hast.
 5. **Begriffe sammeln.** Auf oberster Ebene `begriffe`: je Fachbegriff, den die Führung benutzt,
-   `{"wort": "Thread", "erklaerung": "<Alltagsbild in ein bis zwei Sätzen>"}`. Die Karte zeigt sie
+   `{"wort": "Thread", "erklaerung": "<Bild in ein bis zwei Sätzen>"}`. Die Karte zeigt sie
    vor Schritt 1 als „Worum es geht“ und jederzeit über den Knopf „Begriffe“. Dieselben Bilder wie
    in den Stationen.
 6. **Sprechtexte.** Die Texte werden auf Wunsch mit einer Stimme des Rechners vorgelesen. Enthält

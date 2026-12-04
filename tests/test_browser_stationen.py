@@ -356,7 +356,7 @@ def test_worum_es_geht_und_knopf_begriffe(seite: Any, ziel: Path) -> None:
     assert not s.is_visible("#f-begriffe")
     s.click("[data-f='begriffe']")
     assert s.is_visible("#f-begriffe")
-    assert "Ein Thread ist wie ein eigener Mitarbeiter" in s.inner_text("#f-begriffe")
+    assert "Ein Thread ist eine eigene Befehlsfolge" in s.inner_text("#f-begriffe")
     weiter(s)
     warte(s, 1, 1)
     assert s.is_visible("#f-begriffe")  # bleibt offen
@@ -375,7 +375,7 @@ def test_vorlesen_liest_sprechtext(seite: Any, ziel: Path) -> None:
     s.wait_for_function("window.__gesprochen.length === 1")
     vorab = s.evaluate("window.__gesprochen[0].text")
     assert vorab.startswith("Worum es geht. Wie kommt ein Strich")
-    assert "Ein Arbeitsfaden ist wie ein eigener Mitarbeiter" in vorab  # sprechtext des Begriffs
+    assert "Ein Arbeitsfaden ist eine eigene Befehlsfolge" in vorab  # sprechtext des Begriffs
     assert "Ein Thread ist" not in vorab
     js(s, f"daidalos.fuehrung.starte('{NAME}', 1, {{ station: 1 }})")
     warte(s, 2, 1)

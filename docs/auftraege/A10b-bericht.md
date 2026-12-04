@@ -142,3 +142,16 @@ und `#fuehrung=markierungs-kette`, „Vorlesen“ an, auf Wunsch „Automatisch�
 - Bei weiten Fahrten die Dauer nach dem Abstand bemessen (Vorschlag: Phase 1 und 2 kürzer bei
   kleinem, länger bei großem Zoomsprung).
 - Etappe 7: Live-Steuerung über `daidalos serve`, die denselben Spieler nutzt.
+
+## Rückmeldung von Manu nach der Probe
+
+Die Führung war besser als in A10, eher schon zu einfach. Umgesetzt nur im Skill
+(`SKILL.md`, „Führung erstellen“, Punkt 4) und im Beispiel für den Begriff „Thread“; keine neue
+Probe an Sketchorus, der nächste Prototyp folgt mit einer weiter entwickelten Fassung.
+
+- Bilder nah an der Hardware (was Prozessor, Speicher, Bildschirm tun), keine Vermenschlichung
+  wie „Mitarbeiter“, nicht kindlich.
+- Zusammengehörige Funktionen als Funktionskomplex erklären; das gelang meist schon.
+- Zusammenhänge zwischen Dateien und Funktionen stärker herstellen: jede Station knüpft an die
+  vorige an (woher die Daten, wer ruft, wohin es geht). Knoten mit vielen Verbindungen
+  („Drehscheiben“) dürfen dafür mehrfach Station sein.
