@@ -68,7 +68,7 @@ def test_uebernehmen_golden_mit_stationen(ziel: Path, aktualisiere_golden: bool)
     assert daten["zielgruppe"] == "anfaenger"
     assert [b["wort"] for b in daten["begriffe"]] == ["Modul", "Funktion", "Thread"]
     assert daten["begriffe"][2]["sprechtext"].startswith("Ein Arbeitsfaden")
-    erster, zweiter, dritter = daten["schritte"][:3]
+    zweiter, dritter = daten["schritte"][1:3]
     assert "hervorheben" not in zweiter and "text" not in zweiter
     assert zweiter["stationen"][0]["sprechtext"].startswith("Die Funktion, die alles zeichnet")
     assert dritter["sprechtext"].startswith("Danach rechnet die Funktion")
@@ -192,7 +192,8 @@ def test_fuehrung_aus_a10_bleibt_gueltig(ziel: Path, capsys: pytest.CaptureFixtu
 
 def test_einbettung_mit_stationen_und_aussprache(ziel: Path) -> None:
     (ziel / "daidalos.toml").write_text(
-        '[projekt]\nname = "Aufrufe"\n\n[fuehrung.aussprache]\n"Kern" = "Kärn"\n"Thread" = "Fred"\n',
+        '[projekt]\nname = "Aufrufe"\n\n'
+        '[fuehrung.aussprache]\n"Kern" = "Kärn"\n"Thread" = "Fred"\n',
         encoding="utf-8",
     )
     assert _uebernimm(ziel, _entwurf()) == 0
